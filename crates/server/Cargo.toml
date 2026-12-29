@@ -1,0 +1,42 @@
+[package]
+name = "vmonitor-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vmonitor-common.workspace = true
+aes-gcm = "0.10"
+anyhow.workspace = true
+argon2 = "0.5"
+axum = { version = "0.8", features = ["macros"] }
+base64.workspace = true
+chrono.workspace = true
+clap.workspace = true
+dashmap = "6"
+flate2.workspace = true
+futures-util = "0.3"
+hex = "0.4"
+hmac = "0.12"
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "tokio1", "tokio1-rustls", "ring", "rustls-native-certs", "builder", "hostname"] }
+mime_guess = "2"
+opentelemetry-proto = { version = "0.31", default-features = false, features = ["gen-tonic", "trace", "metrics", "logs", "with-serde"] }
+prost = "0.14"
+rand.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+rust-embed = "8"
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.10"
+sha2.workspace = true
+snap = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+tokio.workspace = true
+tonic = { version = "0.14", features = ["gzip"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "compression-gzip", "set-header", "catch-panic"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
