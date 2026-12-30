@@ -227,7 +227,7 @@ async fn set_password(State(st): State<St>, ClientIp(ip): ClientIp, Json(b): Jso
     Ok(Json(json!({"ok": true})))
 }
 
-async fn me(State(st): State<St>, u: User) -> Out {
+pub async fn me(State(st): State<St>, u: User) -> Out {
     let orgs = rows!(
         &st.pg,
         "select o.id, o.name, o.kind, o.status, o.brand, m.role from memberships m join orgs o on o.id = m.org_id where m.user_id = $1 order by o.kind desc, o.name",
@@ -353,7 +353,7 @@ async fn revoke_sessions(State(st): State<St>, u: User) -> Out {
 async fn tokens(State(st): State<St>, u: User) -> Out {
     Ok(Json(Value::Array(rows!(
         &st.pg,
-        "select id, name, prefix, scope, expires_at, last_used_at, created_at from api_tokens where user_id = $1 order by created_at desc",
+        "select t.id, t.name, t.prefix, t.scope, t.project_id, p.name as project, t.expires_at, t.last_used_at, t.created_at from api_tokens t left join projects p on p.id = t.project_id where t.user_id = $1 order by t.created_at desc",
         u.id
     )?)))
 }
@@ -364,17 +364,26 @@ struct NewToken {
     scope: String,
     #[serde(default)]
     expires_at: Option<DateTime<Utc>>,
+    /// Bỏ trống để token dùng được cho mọi dự án của người tạo.
+    #[serde(default)]
+    project_id: Option<Uuid>,
 }
 
 async fn create_token(State(st): State<St>, u: User, Json(b): Json<NewToken>) -> Out {
     u.require_session()?;
+    if !matches!(b.scope.as_str(), "read" | "write") {
+        return Err(bad("Quyền của token là read hoặc write"));
+    }
+    if let Some(p) = b.project_id {
+        crate::access::project(&st, &u, p, crate::access::Role::Viewer).await?;
+    }
     let t = crypto::token("vmt_");
     let r = row!(
         &st.pg,
-        "insert into api_tokens(user_id, name, prefix, token_hash, scope, expires_at) values ($1,$2,$3,$4,$5,$6) returning id, name, prefix, scope, expires_at",
-        u.id, name(&b.name)?, crypto::token_hint(&t), crypto::hash_token(&t), &b.scope, b.expires_at
+        "insert into api_tokens(user_id, name, prefix, token_hash, scope, expires_at, project_id) values ($1,$2,$3,$4,$5,$6,$7) returning id, name, prefix, scope, expires_at, project_id",
+        u.id, name(&b.name)?, crypto::token_hint(&t), crypto::hash_token(&t), &b.scope, b.expires_at, b.project_id
     )?;
-    u.audit(&st, None, "account.token_created", &b.name, json!({"scope": b.scope})).await?;
+    u.audit(&st, None, "account.token_created", &b.name, json!({"scope": b.scope, "project": b.project_id})).await?;
     // Token gốc chỉ trả về một lần này.
     let mut r = r.unwrap_or_default();
     r["token"] = json!(t);

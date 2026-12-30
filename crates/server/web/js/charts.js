@@ -56,7 +56,7 @@ function hover(root, g, box, { w, H, from, to }, at) {
 }
 
 /** series: [{name, points:[[ms, v]], color?}], tối đa 8 chuỗi. */
-export function lineChart(series, { unit = '', from, to, height = 210, threshold, step = 60, label } = {}) {
+export function lineChart(series, { unit = '', from, to, height = 210, threshold, step = 60, label, marks = [] } = {}) {
   series = series.slice(0, 8);
   const all = series.flatMap(x => x.points), root = h('div'), plot = h('div.chart');
   if (!all.length) return h('div.empty', { style: { height: height + 'px', 'justify-content': 'center' } }, 'Không có dữ liệu trong khoảng này.');
@@ -73,12 +73,14 @@ export function lineChart(series, { unit = '', from, to, height = 210, threshold
       if (x.points.length === 1) b.g.append(s('circle', { cx: b.x(x.points[0][0]), cy: b.y(x.points[0][1]), r: 4, fill: col(i) }));
     });
     if (threshold != null) b.g.append(s('line', { class: 'thr', x1: b.L, x2: w - b.R, y1: b.y(threshold), y2: b.y(threshold) }), s('text', { x: w - b.R, y: b.y(threshold) - 5, 'text-anchor': 'end' }, 'Ngưỡng ' + fmt(threshold, unit)));
+    const mk = marks.filter(m => m.t >= from && m.t <= to);
+    mk.forEach(m => b.g.append(s('line', { class: 'mk', x1: b.x(m.t), x2: b.x(m.t), y1: b.T, y2: height - b.B }), s('path', { class: 'mkh', d: `M${b.x(m.t) - 5} ${b.T - 6}h10l-5 7z` })));
     plot.replaceChildren(b.g);
     const near = (pts, t) => { let lo = 0, hi = pts.length - 1; while (lo < hi) { const m = lo + hi >> 1; pts[m][0] < t ? lo = m + 1 : hi = m; } const a = pts[lo], c = pts[lo - 1]; return c && Math.abs(c[0] - t) < Math.abs(a[0] - t) ? c : a; };
     hover(plot, b.g, b, { w, H: height, from, to }, t => {
       const ps = series.map(x => x.points.length ? near(x.points, t) : null), T = ps.filter(Boolean).reduce((a, p) => a == null || Math.abs(p[0] - t) < Math.abs(a - t) ? p[0] : a, null);
       const on = ps.map((p, i) => [p, i]).filter(([p]) => p && Math.abs(p[0] - T) < gap / 2);
-      return { t: T, dots: on.map(([p, i]) => [Math.max(0, p[1]), col(i)]), lines: on.sort((a, c) => c[0][1] - a[0][1]).map(([p, i]) => [series[i].name, col(i), fmt(p[1], unit)]) };
+      return { t: T, dots: on.map(([p, i]) => [Math.max(0, p[1]), col(i)]), lines: [...on.sort((a, c) => c[0][1] - a[0][1]).map(([p, i]) => [series[i].name, col(i), fmt(p[1], unit)]), ...mk.filter(m => Math.abs(b.x(m.t) - b.x(t)) < 9).slice(0, 4).map(m => [m.name, 'var(--ink-2)', time(m.t, false).slice(11), true])] };
     });
   });
   root.append(plot, ...[legend(series.map((x, i) => [x.name, col(i)]))].filter(Boolean));

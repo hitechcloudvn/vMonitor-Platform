@@ -46,7 +46,7 @@ fn ok() -> Out {
 async fn rules(State(st): State<St>, Project(a, _): Project) -> Out {
     Ok(Json(Value::Array(rows!(
         &st.pg,
-        "select r.id, r.name, r.kind, r.config, r.severity, r.for_secs, r.renotify_secs, r.notify_resolved, r.message, r.enabled, r.last_eval_at, r.last_error,
+        "select r.id, r.name, r.kind, r.config, r.severity, r.for_secs, r.renotify_secs, r.notify_resolved, r.message, r.policy_id, r.enabled, r.last_eval_at, r.last_error,
             coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'kind', c.kind)) from rule_channels rc join channels c on c.id = rc.channel_id where rc.rule_id = r.id), '[]') as channels,
             coalesce((select jsonb_object_agg(state, n) from (select state, count(*) as n from alert_states where rule_id = r.id group by state) x), '{}') as states
          from alert_rules r where r.project_id = $1 order by r.name",
@@ -55,10 +55,10 @@ async fn rules(State(st): State<St>, Project(a, _): Project) -> Out {
 }
 
 #[derive(Deserialize)]
-struct RuleBody {
-    name: String,
-    config: RuleConfig,
-    severity: String,
+pub struct RuleBody {
+    pub name: String,
+    pub config: RuleConfig,
+    pub severity: String,
     #[serde(default)]
     for_secs: i32,
     #[serde(default)]
@@ -68,9 +68,12 @@ struct RuleBody {
     #[serde(default)]
     message: String,
     #[serde(default = "yes")]
-    enabled: bool,
+    pub enabled: bool,
     #[serde(default)]
-    channel_ids: Vec<Uuid>,
+    pub channel_ids: Vec<Uuid>,
+    /// Chính sách leo thang khi chưa ai nhận xử lý.
+    #[serde(default)]
+    pub policy_id: Option<Uuid>,
 }
 fn yes() -> bool {
     true
@@ -81,7 +84,13 @@ async fn check_rule(st: &St, project: Uuid, q: &Quotas, b: &RuleBody) -> Result<
     if b.config.is_advanced() {
         q.require("advanced_alerts", "quy tắc cảnh báo nâng cao")?;
     }
+    if let Some(x) = b.policy_id {
+        scalar!(Uuid, &st.pg, "select id from escalation_policies where id = $1 and project_id = $2", x, project)?.ok_or_else(|| bad("Chính sách leo thang không thuộc dự án"))?;
+    }
     match &b.config {
+        RuleConfig::Heartbeat { heartbeat_id: Some(h) } => {
+            scalar!(Uuid, &st.pg, "select id from heartbeats where id = $1 and project_id = $2", h, project)?.ok_or_else(|| bad("Heartbeat không thuộc dự án"))?;
+        }
         RuleConfig::Check { check_id: Some(c), .. } => {
             scalar!(Uuid, &st.pg, "select id from checks where id = $1 and project_id = $2", c, project)?.ok_or_else(|| bad("Bài kiểm tra không thuộc dự án"))?;
         }
@@ -99,7 +108,7 @@ async fn set_channels(st: &St, project: Uuid, rule: Uuid, ids: &[Uuid]) -> Resul
     Ok(())
 }
 
-async fn create_rule(State(st): State<St>, p: Project, Json(b): Json<RuleBody>) -> Out {
+pub async fn create_rule(State(st): State<St>, p: Project, Json(b): Json<RuleBody>) -> Out {
     let q = p.0.quotas(&st).await?;
     check_rule(&st, p.0.id, &q, &b).await?;
     let n = scalar!(i64, &st.pg, "select count(*) from alert_rules r join projects p on p.id = r.project_id where p.org_id = $1", p.0.org.id)?.unwrap_or(0);
@@ -107,8 +116,8 @@ async fn create_rule(State(st): State<St>, p: Project, Json(b): Json<RuleBody>) 
     let id = scalar!(
         Uuid,
         &st.pg,
-        "insert into alert_rules(project_id, name, kind, config, severity, for_secs, renotify_secs, notify_resolved, message, enabled) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id",
-        p.0.id, name(&b.name)?, b.config.kind(), json!(b.config), &b.severity, b.for_secs, b.renotify_secs, b.notify_resolved, b.message.trim(), b.enabled
+        "insert into alert_rules(project_id, name, kind, config, severity, for_secs, renotify_secs, notify_resolved, message, enabled, policy_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id",
+        p.0.id, name(&b.name)?, b.config.kind(), json!(b.config), &b.severity, b.for_secs, b.renotify_secs, b.notify_resolved, b.message.trim(), b.enabled, b.policy_id
     )?
     .ok_or_else(not_found)?;
     set_channels(&st, p.0.id, id, &b.channel_ids).await?;
@@ -116,13 +125,13 @@ async fn create_rule(State(st): State<St>, p: Project, Json(b): Json<RuleBody>) 
     Ok(Json(json!({"id": id})))
 }
 
-async fn update_rule(State(st): State<St>, p: Project, Path((_, id)): Path<(Uuid, Uuid)>, Json(b): Json<RuleBody>) -> Out {
+pub async fn update_rule(State(st): State<St>, p: Project, Path((_, id)): Path<(Uuid, Uuid)>, Json(b): Json<RuleBody>) -> Out {
     check_rule(&st, p.0.id, &p.0.quotas(&st).await?, &b).await?;
     let old = scalar!(Value, &st.pg, "select config from alert_rules where id = $1 and project_id = $2", id, p.0.id)?.ok_or_else(not_found)?;
     exec!(
         &st.pg,
-        "update alert_rules set name=$2, kind=$3, config=$4, severity=$5, for_secs=$6, renotify_secs=$7, notify_resolved=$8, message=$9, enabled=$10, last_eval_at=null, last_error='' where id = $1",
-        id, name(&b.name)?, b.config.kind(), json!(b.config), &b.severity, b.for_secs, b.renotify_secs, b.notify_resolved, b.message.trim(), b.enabled
+        "update alert_rules set name=$2, kind=$3, config=$4, severity=$5, for_secs=$6, renotify_secs=$7, notify_resolved=$8, message=$9, enabled=$10, policy_id=$11, last_eval_at=null, last_error='' where id = $1",
+        id, name(&b.name)?, b.config.kind(), json!(b.config), &b.severity, b.for_secs, b.renotify_secs, b.notify_resolved, b.message.trim(), b.enabled, b.policy_id
     )?;
     set_channels(&st, p.0.id, id, &b.channel_ids).await?;
     // Đổi điều kiện hoặc tắt luật thì trạng thái cũ không còn ý nghĩa.
@@ -169,7 +178,7 @@ async fn check_channel(st: &St, p: &Project, c: &Channel) -> Result<()> {
     let q = p.0.quotas(st).await?;
     match c {
         Channel::Sms { .. } => q.require("sms", "cảnh báo SMS"),
-        Channel::Slack { .. } => q.require("slack", "cảnh báo Slack"),
+        c if c.is_chat() => q.require("slack", "cảnh báo qua ứng dụng chat và PagerDuty"),
         _ => Ok(()),
     }
 }
@@ -261,7 +270,7 @@ async fn incident(State(st): State<St>, Project(a, _): Project, Path((_, id)): P
     r["events"] = Value::Array(rows!(&st.pg, "select at, kind, actor, message from incident_events where incident_id = $1 order by id", id)?);
     r["notifications"] = Value::Array(rows!(
         &st.pg,
-        "select n.event, n.status, n.attempts, n.error, n.created_at, n.sent_at, c.name as channel, c.kind from notifications n join channels c on c.id = n.channel_id where n.incident_id = $1 order by n.created_at",
+        "select n.event, n.status, n.attempts, n.error, n.created_at, n.sent_at, coalesce(c.name, 'Người trực: ' || (n.target->'to'->>0)) as channel, coalesce(c.kind, n.target->>'kind') as kind from notifications n left join channels c on c.id = n.channel_id where n.incident_id = $1 order by n.created_at",
         id
     )?);
     Ok(Json(r))
@@ -342,8 +351,8 @@ async fn notifications(State(st): State<St>, p: Project) -> Out {
     p.require(Role::Viewer)?;
     Ok(Json(Value::Array(rows!(
         &st.pg,
-        "select n.id, n.event, n.payload->>'title' as title, n.status, n.attempts, n.error, n.created_at, n.sent_at, c.name as channel, c.kind
-         from notifications n join channels c on c.id = n.channel_id where n.project_id = $1 order by n.created_at desc limit 100",
+        "select n.id, n.event, n.payload->>'title' as title, n.status, n.attempts, n.error, n.created_at, n.sent_at, coalesce(c.name, 'Người trực: ' || (n.target->'to'->>0)) as channel, coalesce(c.kind, n.target->>'kind') as kind
+         from notifications n left join channels c on c.id = n.channel_id where n.project_id = $1 order by n.created_at desc limit 100",
         p.0.id
     )?)))
 }

@@ -15,6 +15,8 @@ const CSP: &str = "default-src 'self'; img-src 'self' https: data:; style-src 's
 pub async fn asset(uri: Uri) -> Response {
     let path = match uri.path().trim_start_matches('/') {
         "" => "index.html",
+        // Trang trạng thái có địa chỉ riêng cho từng khách; slug do trang tự đọc.
+        p if p.strip_prefix("status/").is_some_and(|s| !s.is_empty() && !s.contains('/')) => "status.html",
         p => p,
     };
     let Some(f) = Assets::get(path) else {

@@ -268,6 +268,23 @@ def seed(base, email, password):
         {"type": "log_count", "title": "Log lỗi", "w": 3, "log_query": "level:error"}, {"type": "stat", "title": "Request mỗi giây", "w": 3, "query": {"name": "http.server.requests", "agg": "sum"}},
         ts("CPU theo máy chủ", "system.cpu.usage", group_by=["host"]), ts("Request mỗi giây", "http.server.requests", agg="sum", group_by=["service"]),
         {"type": "top", "title": "Ổ đĩa đầy nhất", "w": 6, "query": {"name": "system.disk.usage", "agg": "max", "group_by": ["host"]}}, {"type": "logs", "title": "Log lỗi gần đây", "w": 6, "log_query": "level:error"}]})
+    hb = {n: kh.post(f"{P}/heartbeats", {"name": n, "period_secs": s, "grace_secs": 1800})["url"] for n, s in [("Sao lưu cơ sở dữ liệu", 86400), ("Đồng bộ kho hàng", 3600), ("Gửi hóa đơn", 86400)]}
+    raw = Client("")
+    for u, note in [(hb["Sao lưu cơ sở dữ liệu"], "Đã sao lưu 12 GB"), (hb["Đồng bộ kho hàng"], "1.204 sản phẩm")]:
+        raw.raw("GET", u + "/start"); time.sleep(.2); raw.raw("POST", u, note.encode())
+    iso = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + s))
+    sch = kh.post(f"{P}/oncall", {"name": "Trực hệ thống", "starts_at": iso(-3 * 86400), "rotation_secs": 604800, "members": [{"name": n, "email": f"{m}-{tag}@demo.test"} for n, m in [("Minh Anh", "minhanh"), ("Quốc Huy", "quochuy"), ("Thu Hà", "thuha")]]})["id"]
+    pol = kh.post(f"{P}/escalations", {"name": "Sự cố khẩn", "repeats": 1, "steps": [{"after_mins": 5, "schedule_ids": [sch]}, {"after_mins": 15, "channel_ids": [mail]}]})["id"]
+    rule("Tác vụ định kỳ hỏng", {"kind": "heartbeat"}, "critical", policy_id=pol)
+    checks = [{"name": c["name"], "group": "Website", "check_id": c["id"]} for c in kh.get(f"{P}/checks")]
+    ids = {h["name"]: h["id"] for h in kh.get(f"{P}/heartbeats")}
+    page = kh.post(f"{P}/status-pages", {"slug": f"an-nhien-{tag}", "title": "Trạng thái An Nhiên", "description": "Website, thanh toán và giao hàng", "published": True, "components": [*checks, {"name": "Đồng bộ kho", "group": "Vận hành", "heartbeat_id": ids["Đồng bộ kho hàng"]}, {"name": "Tổng đài", "group": "Hỗ trợ"}]})["id"]
+    kh.post(f"{P}/status-pages/{page}/posts", {"kind": "maintenance", "title": "Nâng cấp cơ sở dữ liệu", "impact": "minor", "message": "Đặt hàng có thể gián đoạn vài phút.", "starts_at": iso(86400), "ends_at": iso(90000)})
+    for h, v in [(20, "2.3.1"), (6, "2.4.0")]:
+        kh.post(f"{P}/events", {"kind": "deploy", "title": f"Phát hành {v}", "service": "api-don-hang", "version": v, "at": iso(-h * 3600)})
+    kh.post(f"{P}/log-metrics", {"name": "log.loi", "query": "level:error", "agg": "count", "group_by": ["service"]})
+    kh.post(f"{P}/views", {"kind": "logs", "name": "Lỗi API", "params": {"q": "level:error service:api-don-hang"}})
+    kh.post(f"{P}/reports", {"name": "Báo cáo tuần", "freq": "weekly", "emails": [f"giamdoc-{tag}@demo.test"]})
     return {"admin": admin, "reseller": rs, "client": kh, "other": bm, "org": org, "other_org": r2["id"], "reseller_org": reseller, "project": pid, "key": key, "rum_key": rkey, "tag": tag, "channel": mail}
 
 

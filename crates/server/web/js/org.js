@@ -1,4 +1,5 @@
 // Tổ chức khách hàng, đại lý, dự án và hướng dẫn kết nối.
+import { configCard } from './ops.js';
 import { h, get, post, patch, del, go, card, head, table, stat, statu, empty, load, fmt, int, vnd, time, date, agoEl, btn, linkBtn, confirm, toast, formDialog, form, dialog, secret, can, store, status, notice, kv, code, icon, seg, meter, searchBox, ROLE, PRODUCT, debounce, copyBtn } from './core.js';
 import { barChart, spark } from './charts.js';
 import { refresh, every } from './main.js';
@@ -71,7 +72,7 @@ export async function projects({ oid, role }) {
 }
 export async function projectSettings({ pid, role }) {
   const p = store.project, adm = can(role, 'admin');
-  return [head('Dự án'), card('Thông tin', adm ? form([{ name: 'name', label: 'Tên', value: p.name, required: true, full: true }, { name: 'description', label: 'Mô tả', value: p.description, full: true }], async v => { await patch(`/projects/${pid}/settings`, v); store.project = null; await reloadMe(); toast('Đã lưu'); refresh(); }) : kv({ 'Tên': p.name, 'Mô tả': p.description, 'Vai trò của bạn': ROLE[role] })), adm && card('Xóa dự án', h('div.row.wrap', h('p.grow', 'Xóa toàn bộ metric, log, trace, dashboard và cảnh báo của dự án. Không khôi phục được.'), btn('Xóa dự án', () => formDialog('Xóa dự án', [{ name: 'c', label: `Nhập "${p.name}" để xác nhận`, required: true, full: true }], async v => { if (v.c !== p.name) throw new Error('Tên dự án chưa đúng.'); await del(`/projects/${pid}/settings`); localStorage.removeItem('project'); const o = p.org_id; store.project = null; await reloadMe(); go(`/o/${o}/projects`); }, { submit: 'Xóa vĩnh viễn', danger: true }), { kind: 'danger' })))];
+  return [head('Dự án'), card('Thông tin', adm ? form([{ name: 'name', label: 'Tên', value: p.name, required: true, full: true }, { name: 'description', label: 'Mô tả', value: p.description, full: true }], async v => { await patch(`/projects/${pid}/settings`, v); store.project = null; await reloadMe(); toast('Đã lưu'); refresh(); }) : kv({ 'Tên': p.name, 'Mô tả': p.description, 'Vai trò của bạn': ROLE[role] })), configCard(pid, role), adm && card('Xóa dự án', h('div.row.wrap', h('p.grow', 'Xóa toàn bộ metric, log, trace, dashboard và cảnh báo của dự án. Không khôi phục được.'), btn('Xóa dự án', () => formDialog('Xóa dự án', [{ name: 'c', label: `Nhập "${p.name}" để xác nhận`, required: true, full: true }], async v => { if (v.c !== p.name) throw new Error('Tên dự án chưa đúng.'); await del(`/projects/${pid}/settings`); localStorage.removeItem('project'); const o = p.org_id; store.project = null; await reloadMe(); go(`/o/${o}/projects`); }, { submit: 'Xóa vĩnh viễn', danger: true }), { kind: 'danger' })))];
 }
 
 export function membersOf(oid, role, { title, sub }) {

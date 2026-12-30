@@ -8,6 +8,7 @@ pub mod rum;
 use crate::{
     crypto, exec,
     error::{Error, Result},
+    logmetrics,
     logquery::normalize_level,
     pipeline::{self, Fnv, LogRecord, Pipeline, Processor},
     quota::{self, Quotas},
@@ -395,8 +396,10 @@ pub async fn write_logs(st: &St, c: &IngestCtx, logs: Vec<LogRecord>) -> Result<
     }
     let ret = c.quotas.retention("log");
     let pipes = if c.quotas.has("pipeline") { pipelines(st, c.project).await? } else { Arc::default() };
+    let derived = if c.quotas.has("metrics") { logmetrics::load(st, c.project).await? } else { Arc::default() };
     let mut sources: HashMap<String, bool> = HashMap::new();
     let (mut rows, mut errors, mut bytes) = (vec![], vec![], 0i64);
+    let mut acc = logmetrics::Acc::default();
     for mut r in logs {
         r.body = truncate(&r.body, MAX_LOG_BYTES).into();
         // Tính cước theo dữ liệu gửi lên, trước khi pipeline biến đổi.
@@ -446,6 +449,9 @@ pub async fn write_logs(st: &St, c: &IngestCtx, logs: Vec<LogRecord>) -> Result<
                 ..Default::default()
             });
         }
+        for m in derived.iter() {
+            m.observe(&r, &mut acc);
+        }
         rows.push(log_row(c.project, &r, expires(r.ts, ret), None));
     }
     let limit = c.quotas.get("log_gb");
@@ -456,6 +462,13 @@ pub async fn write_logs(st: &St, c: &IngestCtx, logs: Vec<LogRecord>) -> Result<
     }
     st.ch.insert("logs", &rows).await.map_err(storage)?;
     write_errors(st, c, errors, ret).await?;
+    let samples = logmetrics::samples(acc);
+    if !samples.is_empty() {
+        // Log đã ghi xong; lỗi ở đây không được trả về vì client sẽ gửi lại và tạo log trùng.
+        if let Err(e) = write_metrics(st, c, samples).await {
+            tracing::warn!(project = %c.project, error = e.message(), "không ghi được metric từ log");
+        }
+    }
     out.accepted += rows.len();
     Ok(out)
 }

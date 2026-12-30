@@ -1,6 +1,6 @@
 //! Vòng lặp nền. Việc cần chạy đơn lẻ được bảo vệ bằng advisory lock để chạy nhiều bản server an toàn.
 
-use crate::{alerting, archive, billing, error::Error, exec, ingest, notify, state::St};
+use crate::{alerting, archive, billing, error::Error, exec, ingest, notify, report, state::St};
 use std::{future::Future, time::Duration};
 
 fn spawn<F, Fut>(name: &'static str, every: Duration, st: St, f: F)
@@ -41,6 +41,8 @@ pub fn start(st: &St) {
         st.rate.retain(|_, v| v.0.elapsed() < Duration::from_secs(120));
         st.ingest_cache.retain(|_, v| v.0.elapsed() < Duration::from_secs(60));
         st.quota_cache.retain(|_, v| v.0.elapsed() < Duration::from_secs(60));
+        st.logmetric_cache.retain(|_, v| v.0.elapsed() < Duration::from_secs(60));
+        st.status_cache.retain(|_, v| v.0.elapsed() < Duration::from_secs(60));
         st.pipeline_cache.retain(|_, v| v.0.elapsed() < Duration::from_secs(60));
         Ok(())
     });
@@ -50,6 +52,7 @@ pub fn start(st: &St) {
     spawn("alerts", Duration::from_secs(10), st.clone(), |st| async move { locked(&st, 1, async { alerting::tick(&st).await.map_err(any) }).await });
     spawn("notify", Duration::from_secs(3), st.clone(), |st| async move { while notify::run_queue(&st).await? == 50 {} Ok(()) });
     spawn("billing", Duration::from_secs(300), st.clone(), |st| async move { locked(&st, 2, async { billing::renew_due(&st).await.map_err(any) }).await });
+    spawn("reports", Duration::from_secs(60), st.clone(), |st| async move { locked(&st, 5, async { report::send_due(&st).await.map_err(any) }).await });
     spawn("archive", Duration::from_secs(60), st.clone(), |st| async move { locked(&st, 3, archive::export_due(&st)).await });
     spawn("rehydrate", Duration::from_secs(5), st.clone(), |st| async move { locked(&st, 4, async { while archive::rehydrate_next(&st).await? {} Ok(()) }).await });
     spawn("cleanup", Duration::from_secs(3600), st.clone(), |st| async move {
@@ -57,6 +60,9 @@ pub fn start(st: &St) {
             "delete from sessions where expires_at < now()",
             "delete from password_links where expires_at < now()",
             "delete from notifications where status <> 'queued' and created_at < now() - interval '90 days'",
+            "delete from heartbeat_pings where at < now() - interval '30 days'",
+            "delete from events where at < now() - interval '400 days'",
+            "delete from oncall_overrides where ends_at < now() - interval '30 days'",
             "delete from audit_logs where at < now() - interval '365 days'",
             "delete from hosts where last_seen < now() - interval '30 days'",
             "delete from metric_catalog where last_seen < now() - interval '100 days'",

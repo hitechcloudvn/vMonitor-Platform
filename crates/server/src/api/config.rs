@@ -102,7 +102,7 @@ async fn dashboards(State(st): State<St>, Project(a, _): Project) -> Out {
 }
 
 #[derive(Deserialize)]
-struct DashboardBody {
+pub struct DashboardBody {
     name: String,
     #[serde(default)]
     description: String,
@@ -116,7 +116,7 @@ fn check_widgets(w: &Value) -> Result<()> {
     }
 }
 
-async fn create_dashboard(State(st): State<St>, p: Project, Json(b): Json<DashboardBody>) -> Out {
+pub async fn create_dashboard(State(st): State<St>, p: Project, Json(b): Json<DashboardBody>) -> Out {
     p.0.quotas(&st).await?.require("custom_dashboards", "dashboard tùy chỉnh")?;
     check_widgets(&b.widgets)?;
     let r = row!(&st.pg, "insert into dashboards(project_id, name, description, widgets) values ($1,$2,$3,$4) returning id", p.0.id, name(&b.name)?, b.description.trim(), &b.widgets)?;
@@ -128,7 +128,7 @@ async fn dashboard(State(st): State<St>, Project(a, _): Project, Path((_, id)): 
     Ok(Json(row!(&st.pg, "select id, name, description, widgets, updated_at from dashboards where id = $1 and project_id = $2", id, a.id)?.ok_or_else(not_found)?))
 }
 
-async fn update_dashboard(State(st): State<St>, p: Project, Path((_, id)): Path<(Uuid, Uuid)>, Json(b): Json<DashboardBody>) -> Out {
+pub async fn update_dashboard(State(st): State<St>, p: Project, Path((_, id)): Path<(Uuid, Uuid)>, Json(b): Json<DashboardBody>) -> Out {
     check_widgets(&b.widgets)?;
     found(exec!(
         &st.pg,
@@ -152,7 +152,7 @@ async fn pipelines(State(st): State<St>, Project(a, _): Project) -> Out {
 }
 
 #[derive(Deserialize)]
-struct PipelineBody {
+pub struct PipelineBody {
     name: String,
     #[serde(default)]
     position: i32,
@@ -166,7 +166,7 @@ fn yes() -> bool {
     true
 }
 
-async fn create_pipeline(State(st): State<St>, p: Project, Json(b): Json<PipelineBody>) -> Out {
+pub async fn create_pipeline(State(st): State<St>, p: Project, Json(b): Json<PipelineBody>) -> Out {
     p.0.quotas(&st).await?.require("pipeline", "Log Pipeline")?;
     Pipeline::compile(&b.filter, &b.processors).map_err(bad)?;
     if scalar!(i64, &st.pg, "select count(*) from pipelines where project_id = $1", p.0.id)?.unwrap_or(0) >= 30 {
@@ -182,7 +182,7 @@ async fn create_pipeline(State(st): State<St>, p: Project, Json(b): Json<Pipelin
     Ok(Json(r.unwrap_or_default()))
 }
 
-async fn update_pipeline(State(st): State<St>, p: Project, Path((_, id)): Path<(Uuid, Uuid)>, Json(b): Json<PipelineBody>) -> Out {
+pub async fn update_pipeline(State(st): State<St>, p: Project, Path((_, id)): Path<(Uuid, Uuid)>, Json(b): Json<PipelineBody>) -> Out {
     Pipeline::compile(&b.filter, &b.processors).map_err(bad)?;
     found(exec!(
         &st.pg,
@@ -225,7 +225,7 @@ async fn mappings(State(st): State<St>, Project(a, _): Project) -> Out {
 }
 
 #[derive(Deserialize)]
-struct Mapping {
+pub struct Mapping {
     field: String,
     #[serde(default)]
     format: String,
@@ -233,7 +233,7 @@ struct Mapping {
     label: String,
 }
 
-async fn save_mapping(State(st): State<St>, p: Project, Json(b): Json<Mapping>) -> Out {
+pub async fn save_mapping(State(st): State<St>, p: Project, Json(b): Json<Mapping>) -> Out {
     if !FORMATS.contains(&b.format.as_str()) {
         return Err(bad("Định dạng không hỗ trợ"));
     }

@@ -73,16 +73,23 @@ impl FromRequestParts<St> for User {
         let bearer = p.headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
 
         if let Some(t) = bearer {
-            let r: Option<(Uuid, String, String, String)> = sqlx::query_as(
+            let r: Option<(Uuid, String, String, String, Option<Uuid>)> = sqlx::query_as(
                 "update api_tokens t set last_used_at = now() from users u
                  where t.token_hash = $1 and u.id = t.user_id and u.status = 'active'
                    and (t.expires_at is null or t.expires_at > now())
-                 returning u.id, u.email, u.name, t.scope",
+                 returning u.id, u.email, u.name, t.scope, t.project_id",
             )
             .bind(crypto::hash_token(t))
             .fetch_optional(&st.pg)
             .await?;
-            let (id, email, name, scope) = r.ok_or_else(unauthorized)?;
+            let (id, email, name, scope, only) = r.ok_or_else(unauthorized)?;
+            // Kiểm ngay tại đây theo đường dẫn để mọi API, kể cả API thêm sau này, đều bị ràng buộc.
+            if let Some(only) = only {
+                let pid = p.uri.path().strip_prefix("/projects/").and_then(|s| s.split('/').next());
+                if pid.and_then(|s| s.parse::<Uuid>().ok()) != Some(only) {
+                    return Err(forbidden("API token chỉ dùng được cho một dự án"));
+                }
+            }
             // Các truy vấn telemetry dùng POST nhưng chỉ đọc.
             let read_only_post = p.uri.path().contains("/query/");
             if mutating && scope != "write" && !read_only_post {

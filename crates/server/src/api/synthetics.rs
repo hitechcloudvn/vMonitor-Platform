@@ -38,6 +38,10 @@ pub fn routes() -> Router<St> {
         .route("/projects/{pid}/locations", get(available))
         .route("/orgs/{id}/locations", get(org_locations).post(create_location))
         .route("/orgs/{id}/locations/{loc}", patch(rename_location).delete(delete_location))
+}
+
+pub fn probe_routes() -> Router<St> {
+    Router::new()
         .route("/probe/assignments", get(assignments))
         .route("/probe/results", post(results))
 }
@@ -114,13 +118,25 @@ async fn set_locations(tx: &mut sqlx::PgConnection, check: Uuid, ids: &[Uuid]) -
     Ok(())
 }
 
+/// Heartbeat tính chung hạn mức với bài kiểm tra.
+pub async fn monitors(tx: &mut sqlx::PgConnection, org: Uuid) -> Result<i64> {
+    Ok(scalar!(
+        i64,
+        &mut *tx,
+        "select (select count(*) from checks c join projects p on p.id = c.project_id where p.org_id = $1)
+              + (select count(*) from heartbeats h join projects p on p.id = h.project_id where p.org_id = $1)",
+        org
+    )?
+    .unwrap_or(0))
+}
+
 async fn create(State(st): State<St>, p: Project, Json(b): Json<CheckBody>) -> Out {
     let q = p.0.quotas(&st).await?;
     validate(&st, p.0.org.id, &q, &b).await?;
     let mut tx = st.pg.begin().await?;
     // Khóa dòng tổ chức để các yêu cầu đồng thời không cùng vượt hạn mức.
     exec!(&mut *tx, "select id from orgs where id = $1 for update", p.0.org.id)?;
-    let n = scalar!(i64, &mut *tx, "select count(*) from checks c join projects p on p.id = c.project_id where p.org_id = $1", p.0.org.id)?.unwrap_or(0);
+    let n = monitors(&mut tx, p.0.org.id).await?;
     q.check("checks", n + 1, "số bài kiểm tra")?;
     let id: Uuid = sqlx::query_scalar(
         "insert into checks(project_id, name, kind, target, spec_enc, interval_secs, timeout_ms, retries, retry_delay_ms) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id",

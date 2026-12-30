@@ -1,0 +1,7 @@
+target
+.git
+docs
+deploy
+tests
+.env
+node_modules

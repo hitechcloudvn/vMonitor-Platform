@@ -1,0 +1,33 @@
+# Lưu tại /etc/vmonitor/agent.toml. Kiểm tra bằng: vmonitor-agent --check
+server = "https://vmonitor.example.vn"
+# Có thể bỏ dòng này và đặt biến môi trường VM_KEY.
+key = "vmi_..."
+state_dir = "/var/lib/vmonitor"
+# hostname = "web-01"
+
+[labels]
+env = "production"
+
+[metrics]
+interval_secs = 30
+processes = ["nginx", "postgres"]
+
+[[logs]]
+path = "/var/log/*.log"
+source = "system"
+
+[[logs]]
+path = "/opt/app/logs/*.log"
+source = "app"
+service = "api"
+# Dòng bắt đầu bằng ngày mở một log mới, các dòng sau (stack trace) được nối vào.
+multiline_start = '^\d{4}-\d{2}-\d{2}'
+
+# [syslog]
+# udp = "0.0.0.0:5514"
+# tcp = "0.0.0.0:5514"
+
+# [[prometheus]]
+# url = "http://127.0.0.1:9100/metrics"
+# service = "node"
+# interval_secs = 30

@@ -19,7 +19,7 @@ export const line = (pid, l, add) => h('button.logline', { type: 'button', class
 
 const HELP = [['level:error', 'Theo mức độ'], ['service:api host:web-01', 'Nhiều điều kiện, đồng thời đúng'], ['"hết thời gian"', 'Cụm từ trong nội dung'], ['http.status:>=500', 'So sánh số'], ['-path:/health', 'Loại trừ'], ['(level:error OR level:fatal) host:db-*', 'Hoặc, ký tự đại diện'], ['user.id:*', 'Trường có tồn tại']];
 
-export async function search({ pid, query }) {
+export async function search({ pid, query, role }) {
   let q = query.q || '', live = null, last = [];
   if (query.from) range.abs = { from: +query.from, to: +query.to }; else if (query.mins) range.set(+query.mins);
   const input = h('input.input.mono', { type: 'search', value: q, placeholder: 'level:error service:api "hết thời gian"', 'aria-label': 'Tìm kiếm log', onkeydown: e => { if (e.key === 'Enter') run(); } });
@@ -53,10 +53,16 @@ export async function search({ pid, query }) {
     const tick = async () => { if (!live || !liveBtn.isConnected) return; try { const top = last[0], x = (await post(P(pid) + '/query/logs', { from: top ? top.ts_ms : Date.now() - 6e4, to: Date.now() + 6e4, query: q, limit: 200 })).filter(l => !last.some(o => o.id === l.id)); if (x.length) { let box = list.querySelector('.logs'); if (!box) list.replaceChildren(box = h('div.logs')); box.prepend(...x.map(l => line(pid, l, add))); last = [...x, ...last].slice(0, 1000); while (box.children.length > 1000) box.lastChild.remove(); } } catch (e) { fail(e); live = null; liveBtn.classList.remove('primary'); } setTimeout(tick, 2000); };
     tick();
   }, { ic: 'play' });
+  const views = h('span.row'), sv = load(async () => {
+    const l = (await get(P(pid) + '/views')).filter(v => v.kind === 'logs'), ed = can(role, 'editor');
+    const sel = h('select.input', { 'aria-label': 'Bộ lọc đã lưu', style: { width: 'auto', 'max-width': '210px' }, onchange: () => { const v = l.find(x => x.id === sel.value); if (v) { input.value = v.params.q || ''; run(); } } }, h('option', { value: '' }, 'Bộ lọc đã lưu'), l.map(v => h('option', { value: v.id }, v.name)));
+    views.replaceChildren(...[l.length > 0 && sel, ed && btn('Lưu bộ lọc', () => formDialog('Lưu bộ lọc', [{ name: 'name', label: 'Tên', required: true, full: true, value: l.find(x => x.id === sel.value)?.name, hint: 'Trùng tên sẽ ghi đè. Mọi người trong dự án đều dùng được.' }], async v => { await post(P(pid) + '/views', { kind: 'logs', name: v.name, params: { q: input.value.trim() } }); toast('Đã lưu bộ lọc'); sv.reload(); })), ed && l.length > 0 && btn('', async () => { const v = l.find(x => x.id === sel.value); if (!v) return toast('Chọn bộ lọc cần xóa trước.', true); await del(`${P(pid)}/views/${v.id}`); sv.reload(); }, { ic: 'trash', kind: 'quiet', title: 'Xóa bộ lọc đang chọn' })].filter(Boolean));
+    return null;
+  });
   run();
   const time_ = h('div.row', abs, rangePicker(run));
   return [head('Tìm kiếm log', null, time_), h('div.row.wrap', h('div.search', icon('search'), input), btn('Tìm', run, { kind: 'primary' }), liveBtn,
-    btn('Xuất NDJSON', async () => { const r = await fetch(`/api/console${P(pid)}/query/logs-export`, { method: 'POST', headers: { 'X-VM-Request': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(args()) }); if (!r.ok) throw new Error('Không xuất được log.'); const u = URL.createObjectURL(await r.blob()); h('a', { href: u, download: 'log.ndjson' }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }, { ic: 'out' }),
+    views, btn('Xuất NDJSON', async () => { const r = await fetch(`/api/console${P(pid)}/query/logs-export`, { method: 'POST', headers: { 'X-VM-Request': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(args()) }); if (!r.ok) throw new Error('Không xuất được log.'); const u = URL.createObjectURL(await r.blob()); h('a', { href: u, download: 'log.ndjson' }).click(); setTimeout(() => URL.revokeObjectURL(u), 5000); }, { ic: 'out' }),
     btn('', () => dialog('Cú pháp tìm kiếm', table([{ label: 'Ví dụ', get: x => h('code', x[0]) }, { label: 'Ý nghĩa', get: x => x[1] }], HELP)), { ic: 'help', kind: 'quiet', title: 'Cú pháp tìm kiếm' })), err,
     card(null, hist), h('div.logwrap', card('Bộ lọc nhanh', facets), h('section.card.flush', h('div.head', h('h2', 'Kết quả'), h('span.right', count)), h('div.body', list)))];
 }

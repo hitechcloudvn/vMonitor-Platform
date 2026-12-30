@@ -1,0 +1,173 @@
+# METHOD PATH | nhóm | mô tả | tham số query (tên=ví dụ, cách nhau dấu cách) | body mẫu JSON
+GET /me | Tài khoản | Người dùng của token cùng tổ chức và dự án truy cập được
+GET /orgs | Tổ chức | Danh sách tổ chức | q=cong-ty kind=client offset=0
+POST /orgs | Tổ chức | Tạo khách hàng hoặc đại lý | | {"kind":"client","name":"Công ty An Phát","owner_email":"quantri@anphat.example"}
+GET /orgs/{id} | Tổ chức | Chi tiết tổ chức
+PATCH /orgs/{id} | Tổ chức | Sửa hồ sơ tổ chức | | {"name":"Công ty An Phát"}
+POST /orgs/{id}/status | Tổ chức | Tạm ngưng hoặc mở lại | | {"status":"suspended"}
+POST /orgs/{id}/brand | Tổ chức | Thương hiệu của đại lý | | {"name":"An Phát Monitor","color":"#1257c0"}
+GET /orgs/{id}/members | Tổ chức | Danh sách thành viên
+POST /orgs/{id}/members | Tổ chức | Mời thành viên | | {"email":"vanhanh@anphat.example","role":"editor"}
+PATCH /orgs/{id}/members/{user} | Tổ chức | Đổi vai trò | | {"role":"viewer"}
+DELETE /orgs/{id}/members/{user} | Tổ chức | Gỡ thành viên
+GET /orgs/{id}/groups | Tổ chức | Nhóm quyền
+POST /orgs/{id}/groups | Tổ chức | Tạo nhóm quyền theo dự án | | {"name":"Trực đêm","members":[],"grants":[]}
+PATCH /orgs/{id}/groups/{group} | Tổ chức | Sửa nhóm quyền | | {"name":"Trực đêm","members":[],"grants":[]}
+DELETE /orgs/{id}/groups/{group} | Tổ chức | Xóa nhóm quyền
+GET /orgs/{id}/projects | Dự án | Danh sách dự án của tổ chức
+POST /orgs/{id}/projects | Dự án | Tạo dự án | | {"name":"Website bán hàng"}
+GET /orgs/{id}/usage | Gói và cước | Lượng dùng và hạn mức trong tháng
+GET /orgs/{id}/audit | Tổ chức | Nhật ký thao tác | offset=0
+GET /orgs/{id}/subscriptions | Gói và cước | Gói đang dùng và lịch sử
+POST /orgs/{id}/subscriptions | Gói và cước | Yêu cầu gói mới | | {"plan_id":"00000000-0000-0000-0000-000000000000"}
+POST /orgs/{id}/subscriptions/{sub}/activate | Gói và cước | Duyệt và kích hoạt gói (cấp trên) | | {"price_vnd":2000000,"quotas":{"log_gb":200}}
+POST /orgs/{id}/subscriptions/{sub}/status | Gói và cước | Tạm dừng hoặc hủy gói (cấp trên) | | {"status":"cancelled"}
+POST /orgs/{id}/subscriptions/{sub}/auto-renew | Gói và cước | Bật hoặc tắt tự gia hạn | | {"enabled":true}
+GET /orgs/{id}/invoices | Gói và cước | Hóa đơn
+GET /orgs/{id}/invoices/{inv} | Gói và cước | Chi tiết hóa đơn
+GET /orgs/{id}/prices | Đại lý | Giá vốn và giá bán của đại lý
+POST /orgs/{id}/prices | Đại lý | Đặt giá vốn cho đại lý | | {"plan_id":"00000000-0000-0000-0000-000000000000","price_vnd":1200000}
+GET /orgs/{id}/reseller-stats | Đại lý | Số liệu kinh doanh của đại lý
+GET /orgs/{id}/locations | Synthetic | Private location của tổ chức
+POST /orgs/{id}/locations | Synthetic | Tạo private location, trả token một lần | | {"name":"Văn phòng Hà Nội","region":"noi-bo"}
+PATCH /orgs/{id}/locations/{loc} | Synthetic | Đổi tên vị trí | | {"name":"Văn phòng Hà Nội","region":"noi-bo"}
+DELETE /orgs/{id}/locations/{loc} | Synthetic | Xóa vị trí không còn dùng
+GET /projects/{pid}/settings | Dự án | Chi tiết dự án, vai trò và hạn mức
+PATCH /projects/{pid}/settings | Dự án | Sửa dự án | | {"name":"Website bán hàng"}
+DELETE /projects/{pid}/settings | Dự án | Xóa dự án và dữ liệu
+GET /projects/{pid}/overview | Dự án | Tổng quan 24 giờ
+GET /projects/{pid}/keys | Dự án | Khóa gửi dữ liệu
+POST /projects/{pid}/keys | Dự án | Tạo khóa, trả giá trị một lần | | {"name":"Máy chủ production","kind":"ingest"}
+DELETE /projects/{pid}/keys/{id} | Dự án | Thu hồi khóa
+GET /projects/{pid}/config | Cấu hình dạng mã | Xuất cấu hình dự án thành JSON
+POST /projects/{pid}/config | Cấu hình dạng mã | Nhập cấu hình, tạo hoặc cập nhật theo tên | | {"dry_run":true,"config":{"version":1,"heartbeats":[{"name":"Sao lưu đêm","period_secs":86400}]}}
+GET /projects/{pid}/hosts | Metric | Máy chủ và tài nguyên hiện tại
+DELETE /projects/{pid}/hosts/{name} | Metric | Xóa máy chủ khỏi danh sách
+GET /projects/{pid}/metrics | Metric | Danh mục metric
+POST /projects/{pid}/query/metric | Metric | Chuỗi thời gian | | {"from":1735600000000,"to":1735686400000,"query":{"name":"system.cpu.usage","agg":"avg","group_by":["host"]}}
+POST /projects/{pid}/query/metric-instant | Metric | Một giá trị cho mỗi nhóm | | {"from":1735686100000,"to":1735686400000,"query":{"name":"system.cpu.usage","agg":"avg","group_by":["host"]}}
+POST /projects/{pid}/query/metric-labels | Metric | Nhãn và giá trị của metric | | {"from":1735600000000,"to":1735686400000,"name":"system.cpu.usage"}
+GET /projects/{pid}/log-metrics | Metric | Metric sinh từ log
+POST /projects/{pid}/log-metrics | Metric | Tạo metric từ log | | {"name":"log.loi_thanh_toan","query":"level:error service:thanh-toan","agg":"count","group_by":["service"]}
+PATCH /projects/{pid}/log-metrics/{id} | Metric | Sửa metric từ log | | {"name":"log.loi_thanh_toan","query":"level:error","agg":"count","enabled":true}
+DELETE /projects/{pid}/log-metrics/{id} | Metric | Xóa metric từ log
+GET /projects/{pid}/dashboards | Dashboard | Danh sách dashboard
+POST /projects/{pid}/dashboards | Dashboard | Tạo dashboard | | {"name":"Hệ thống","widgets":[{"type":"timeseries","title":"CPU","w":6,"query":{"name":"system.cpu.usage","agg":"avg","group_by":["host"]}}]}
+GET /projects/{pid}/dashboards/{id} | Dashboard | Chi tiết dashboard
+PATCH /projects/{pid}/dashboards/{id} | Dashboard | Sửa dashboard | | {"name":"Hệ thống","widgets":[]}
+DELETE /projects/{pid}/dashboards/{id} | Dashboard | Xóa dashboard
+GET /projects/{pid}/dashboards/{id}/shares | Dashboard | Liên kết chia sẻ công khai
+POST /projects/{pid}/dashboards/{id}/shares | Dashboard | Tạo liên kết chia sẻ chỉ xem | | {"expires_at":"2030-01-01T00:00:00Z"}
+DELETE /projects/{pid}/dashboards/{id}/shares/{item} | Dashboard | Thu hồi liên kết
+GET /projects/{pid}/events | Mốc sự kiện | Mốc triển khai và thay đổi | from=1735600000000 to=1735686400000 service=web
+POST /projects/{pid}/events | Mốc sự kiện | Ghi một mốc lên biểu đồ | | {"kind":"deploy","title":"Phát hành 2.4.0","service":"web","version":"2.4.0"}
+DELETE /projects/{pid}/events/{id} | Mốc sự kiện | Xóa mốc
+POST /projects/{pid}/query/logs | Log | Tìm log, phân trang bằng before_ts và before_id | | {"from":1735600000000,"to":1735686400000,"query":"level:error service:api","limit":100}
+POST /projects/{pid}/query/logs-histogram | Log | Số log theo thời gian và mức | | {"from":1735600000000,"to":1735686400000,"query":"level:error"}
+POST /projects/{pid}/query/logs-facets | Log | Giá trị phổ biến của từng trường | | {"from":1735600000000,"to":1735686400000,"query":""}
+POST /projects/{pid}/query/logs-patterns | Log | Gom log theo mẫu | | {"from":1735600000000,"to":1735686400000,"query":""}
+POST /projects/{pid}/query/logs-count | Log | Đếm log theo nhóm | | {"from":1735600000000,"to":1735686400000,"query":"level:error","group_by":"service"}
+POST /projects/{pid}/query/logs-export | Log | Xuất NDJSON, tối đa 50.000 dòng | | {"from":1735600000000,"to":1735686400000,"query":"level:error"}
+GET /projects/{pid}/views | Log | Bộ lọc đã lưu
+POST /projects/{pid}/views | Log | Lưu bộ lọc | | {"kind":"logs","name":"Lỗi thanh toán","params":{"q":"level:error"}}
+DELETE /projects/{pid}/views/{id} | Log | Xóa bộ lọc
+GET /projects/{pid}/pipelines | Log | Pipeline xử lý log
+POST /projects/{pid}/pipelines | Log | Tạo pipeline | | {"name":"Đọc JSON","filter":"source:app","processors":[{"type":"json"}]}
+PATCH /projects/{pid}/pipelines/{id} | Log | Sửa pipeline | | {"name":"Đọc JSON","processors":[{"type":"json"}],"enabled":true}
+DELETE /projects/{pid}/pipelines/{id} | Log | Xóa pipeline
+POST /projects/{pid}/query/pipeline-test | Log | Chạy thử pipeline trên một log mẫu | | {"processors":[{"type":"json"}],"sample":"{\"ma\":7}"}
+GET /projects/{pid}/mappings | Log | Data mapping
+POST /projects/{pid}/mappings | Log | Đặt định dạng hiển thị cho trường | | {"field":"size","format":"bytes","label":"Dung lượng"}
+DELETE /projects/{pid}/mappings | Log | Xóa định dạng của trường | | {"field":"size"}
+GET /projects/{pid}/archive | Log | Lưu trữ vStorage và các lần nạp lại
+POST /projects/{pid}/archive | Log | Cấu hình lưu trữ vStorage hoặc S3 | | {"enabled":true,"endpoint":"https://s3.example.vn","region":"vn-1","bucket":"logs","access_key":"...","secret_key":"..."}
+DELETE /projects/{pid}/archive | Log | Tắt lưu trữ
+POST /projects/{pid}/rehydrations | Log | Nạp lại log từ kho lưu trữ | | {"from":"2025-01-01T00:00:00Z","to":"2025-01-01T06:00:00Z","query":"level:error","keep_days":3}
+DELETE /projects/{pid}/rehydrations/{id} | Log | Xóa lần nạp lại
+GET /projects/{pid}/checks | Synthetic | Bài kiểm tra và trạng thái từng vị trí
+POST /projects/{pid}/checks | Synthetic | Tạo bài kiểm tra | | {"name":"Trang chủ","spec":{"kind":"http","url":"https://example.vn"},"interval_secs":60,"location_ids":["00000000-0000-0000-0000-000000000000"]}
+GET /projects/{pid}/checks/{id} | Synthetic | Chi tiết bài kiểm tra
+PATCH /projects/{pid}/checks/{id} | Synthetic | Sửa bài kiểm tra | | {"name":"Trang chủ","spec":{"kind":"http","url":"https://example.vn"},"interval_secs":60,"location_ids":["00000000-0000-0000-0000-000000000000"]}
+DELETE /projects/{pid}/checks/{id} | Synthetic | Xóa bài kiểm tra
+POST /projects/{pid}/checks/{id}/run | Synthetic | Chạy ngay
+POST /projects/{pid}/checks/{id}/enabled | Synthetic | Bật hoặc tạm dừng | | {"enabled":false}
+POST /projects/{pid}/query/check-history/{id} | Synthetic | Lịch sử và thời gian từng chặng | | {"from":1735600000000,"to":1735686400000}
+POST /projects/{pid}/query/uptime | Synthetic | Uptime mọi bài kiểm tra | | {"from":1735600000000,"to":1735686400000}
+GET /projects/{pid}/locations | Synthetic | Vị trí giám sát dùng được
+GET /projects/{pid}/heartbeats | Heartbeat | Tác vụ định kỳ và trạng thái
+POST /projects/{pid}/heartbeats | Heartbeat | Tạo heartbeat, trả địa chỉ báo về | | {"name":"Sao lưu đêm","period_secs":86400,"grace_secs":1800}
+GET /projects/{pid}/heartbeats/{id} | Heartbeat | Chi tiết và 100 lần báo gần nhất
+PATCH /projects/{pid}/heartbeats/{id} | Heartbeat | Sửa heartbeat | | {"name":"Sao lưu đêm","period_secs":86400,"grace_secs":3600,"enabled":true}
+DELETE /projects/{pid}/heartbeats/{id} | Heartbeat | Xóa heartbeat
+GET /projects/{pid}/slos | SLO và báo cáo | SLO và ngân sách lỗi
+POST /projects/{pid}/slos | SLO và báo cáo | Tạo SLO | | {"name":"API sẵn sàng","source":{"type":"service","service":"api"},"target_percent":99.9,"window_days":30}
+GET /projects/{pid}/slos/{id} | SLO và báo cáo | Chi tiết SLO
+DELETE /projects/{pid}/slos/{id} | SLO và báo cáo | Xóa SLO
+GET /projects/{pid}/report | SLO và báo cáo | Báo cáo vận hành theo số ngày gần nhất | days=7
+GET /projects/{pid}/report.csv | SLO và báo cáo | Uptime theo ngày dạng CSV | days=30
+GET /projects/{pid}/reports | SLO và báo cáo | Báo cáo gửi email định kỳ
+POST /projects/{pid}/reports | SLO và báo cáo | Đặt lịch báo cáo | | {"name":"Báo cáo tuần","freq":"weekly","emails":["giamdoc@anphat.example"]}
+PATCH /projects/{pid}/reports/{id} | SLO và báo cáo | Sửa lịch báo cáo | | {"name":"Báo cáo tuần","freq":"weekly","emails":["giamdoc@anphat.example"],"enabled":true}
+DELETE /projects/{pid}/reports/{id} | SLO và báo cáo | Xóa lịch báo cáo
+POST /projects/{pid}/reports/{id}/send | SLO và báo cáo | Gửi ngay
+POST /projects/{pid}/query/services | vAPM | Dịch vụ và chỉ số RED | | {"from":1735600000000,"to":1735686400000}
+POST /projects/{pid}/query/service | vAPM | Chi tiết một dịch vụ | | {"from":1735600000000,"to":1735686400000,"name":"api"}
+POST /projects/{pid}/query/service-map | vAPM | Bản đồ dịch vụ | | {"from":1735600000000,"to":1735686400000}
+POST /projects/{pid}/query/traces | vAPM | Tìm trace | | {"from":1735600000000,"to":1735686400000,"service":"api","errors":true}
+GET /projects/{pid}/traces/{trace} | vAPM | Toàn bộ span và log của trace
+POST /projects/{pid}/query/errors | vAPM | Lỗi gom theo dấu vân tay | | {"from":1735600000000,"to":1735686400000}
+POST /projects/{pid}/query/error | vAPM | Chi tiết một nhóm lỗi | | {"from":1735600000000,"to":1735686400000,"fingerprint":"123456789"}
+POST /projects/{pid}/query/rum | vAPM | Trải nghiệm người dùng thật | | {"from":1735600000000,"to":1735686400000,"name":""}
+GET /projects/{pid}/rules | Cảnh báo | Luật cảnh báo
+POST /projects/{pid}/rules | Cảnh báo | Tạo luật cảnh báo | | {"name":"CPU cao","severity":"critical","channel_ids":[],"config":{"kind":"metric","query":{"name":"system.cpu.usage","agg":"avg","group_by":["host"]},"condition":"gt","threshold":90,"window_secs":300}}
+PATCH /projects/{pid}/rules/{id} | Cảnh báo | Sửa luật cảnh báo | | {"name":"CPU cao","severity":"warning","channel_ids":[],"config":{"kind":"host_down","silent_secs":300}}
+DELETE /projects/{pid}/rules/{id} | Cảnh báo | Xóa luật cảnh báo
+POST /projects/{pid}/query/rule-preview | Cảnh báo | Đánh giá thử một luật | | {"kind":"host_down","silent_secs":300}
+GET /projects/{pid}/channels | Cảnh báo | Kênh thông báo
+POST /projects/{pid}/channels | Cảnh báo | Tạo kênh thông báo | | {"name":"Đội vận hành","config":{"kind":"webhook","url":"https://example.vn/hook","secret":"bi-mat"}}
+PATCH /projects/{pid}/channels/{id} | Cảnh báo | Sửa kênh, bỏ trống config để giữ cũ | | {"name":"Đội vận hành","enabled":true}
+DELETE /projects/{pid}/channels/{id} | Cảnh báo | Xóa kênh
+POST /projects/{pid}/channels/{id}/test | Cảnh báo | Gửi thử
+GET /projects/{pid}/incidents | Cảnh báo | Sự cố | status=active offset=0
+GET /projects/{pid}/incidents/{id} | Cảnh báo | Diễn biến một sự cố
+POST /projects/{pid}/incidents/{id}/ack | Cảnh báo | Nhận xử lý, dừng leo thang
+POST /projects/{pid}/incidents/{id}/comment | Cảnh báo | Thêm ghi chú | | {"message":"Đã tăng số worker"}
+GET /projects/{pid}/silences | Cảnh báo | Lịch tạm tắt cảnh báo
+POST /projects/{pid}/silences | Cảnh báo | Tạm tắt cảnh báo | | {"starts_at":"2025-01-01T00:00:00Z","ends_at":"2025-01-01T02:00:00Z","reason":"Nâng cấp"}
+DELETE /projects/{pid}/silences/{id} | Cảnh báo | Bật lại cảnh báo
+GET /projects/{pid}/notifications | Cảnh báo | Lịch sử gửi thông báo
+GET /projects/{pid}/oncall | Trực và leo thang | Lịch trực và người đang trực
+POST /projects/{pid}/oncall | Trực và leo thang | Tạo lịch trực | | {"name":"Trực chính","starts_at":"2025-01-06T01:00:00Z","rotation_secs":604800,"members":[{"name":"An","email":"an@anphat.example"},{"name":"Bình","email":"binh@anphat.example"}]}
+PATCH /projects/{pid}/oncall/{id} | Trực và leo thang | Sửa lịch trực | | {"name":"Trực chính","starts_at":"2025-01-06T01:00:00Z","rotation_secs":604800,"members":[{"name":"An","email":"an@anphat.example"}]}
+DELETE /projects/{pid}/oncall/{id} | Trực và leo thang | Xóa lịch trực
+POST /projects/{pid}/oncall/{id}/overrides | Trực và leo thang | Trực thay | | {"member":{"name":"Chi","email":"chi@anphat.example"},"starts_at":"2025-01-07T01:00:00Z","ends_at":"2025-01-08T01:00:00Z"}
+DELETE /projects/{pid}/oncall/{id}/overrides/{item} | Trực và leo thang | Bỏ trực thay
+GET /projects/{pid}/escalations | Trực và leo thang | Chính sách leo thang
+POST /projects/{pid}/escalations | Trực và leo thang | Tạo chính sách leo thang | | {"name":"Khẩn","repeats":1,"steps":[{"after_mins":5,"schedule_ids":["00000000-0000-0000-0000-000000000000"]}]}
+PATCH /projects/{pid}/escalations/{id} | Trực và leo thang | Sửa chính sách | | {"name":"Khẩn","repeats":0,"steps":[{"after_mins":5,"channel_ids":["00000000-0000-0000-0000-000000000000"]}]}
+DELETE /projects/{pid}/escalations/{id} | Trực và leo thang | Xóa chính sách
+GET /projects/{pid}/status-pages | Trang trạng thái | Danh sách trang trạng thái
+POST /projects/{pid}/status-pages | Trang trạng thái | Tạo trang trạng thái | | {"slug":"an-phat","title":"Trạng thái An Phát","published":true,"components":[{"name":"Website"}]}
+GET /projects/{pid}/status-pages/{id} | Trang trạng thái | Chi tiết và các bài đăng
+PATCH /projects/{pid}/status-pages/{id} | Trang trạng thái | Sửa trang trạng thái | | {"slug":"an-phat","title":"Trạng thái An Phát","published":true,"components":[]}
+DELETE /projects/{pid}/status-pages/{id} | Trang trạng thái | Xóa trang trạng thái
+POST /projects/{pid}/status-pages/{id}/posts | Trang trạng thái | Đăng sự cố hoặc bảo trì | | {"kind":"incident","title":"Thanh toán chậm","impact":"minor","message":"Chúng tôi đang kiểm tra."}
+PATCH /projects/{pid}/status-pages/{id}/posts/{item} | Trang trạng thái | Cập nhật bài đăng | | {"status":"resolved","message":"Đã khắc phục."}
+DELETE /projects/{pid}/status-pages/{id}/posts/{item} | Trang trạng thái | Xóa bài đăng
+GET /admin/overview | Quản trị nền tảng | Số liệu toàn nền tảng
+GET /admin/plans | Quản trị nền tảng | Gói dịch vụ
+POST /admin/plans | Quản trị nền tảng | Tạo gói
+PATCH /admin/plans/{id} | Quản trị nền tảng | Sửa gói
+GET /admin/pending | Quản trị nền tảng | Yêu cầu gói chờ duyệt
+GET /admin/invoices | Quản trị nền tảng | Mọi hóa đơn
+POST /admin/invoices/{id}/status | Quản trị nền tảng | Đổi trạng thái hóa đơn | | {"status":"paid"}
+GET /admin/users | Quản trị nền tảng | Người dùng | q=an
+POST /admin/users/{id}/status | Quản trị nền tảng | Khóa hoặc mở tài khoản | | {"status":"disabled"}
+GET /admin/locations | Quản trị nền tảng | Vị trí giám sát công cộng
+POST /admin/locations | Quản trị nền tảng | Tạo vị trí công cộng | | {"name":"Hà Nội","region":"vn-north"}
+PATCH /admin/locations/{id} | Quản trị nền tảng | Sửa vị trí công cộng
+DELETE /admin/locations/{id} | Quản trị nền tảng | Xóa vị trí công cộng
+GET /admin/audit | Quản trị nền tảng | Nhật ký toàn nền tảng
+GET /admin/settings | Quản trị nền tảng | Cấu hình SMTP, SMS, thanh toán
+POST /admin/settings/{key} | Quản trị nền tảng | Lưu cấu hình
+POST /admin/settings/smtp/test | Quản trị nền tảng | Gửi email thử tới người gọi

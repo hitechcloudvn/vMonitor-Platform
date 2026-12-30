@@ -352,7 +352,7 @@ async fn put_settings(State(st): State<St>, u: User, Path(key): Path<String>, Js
 
 async fn test_smtp(State(st): State<St>, u: User) -> Out {
     platform(&st, &u, Role::Admin).await?;
-    notify::send_mail(&st, &[u.email.clone()], "vMonitor: kiểm tra SMTP", "Máy chủ SMTP đã cấu hình đúng.")
+    notify::send_mail(&st, std::slice::from_ref(&u.email), "vMonitor: kiểm tra SMTP", "Máy chủ SMTP đã cấu hình đúng.")
         .await
         .map_err(|e| bad(format!("Gửi thử thất bại: {e:#}")))?;
     Ok(Json(json!({"ok": true})))

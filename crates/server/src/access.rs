@@ -135,6 +135,7 @@ pub async fn manage_child(st: &St, user: &User, org_id: Uuid) -> Result<OrgAcces
     }
 }
 
+#[derive(Clone)]
 pub struct ProjectAccess {
     pub id: Uuid,
     pub org: Org,
@@ -176,6 +177,7 @@ pub async fn project(st: &St, user: &User, project_id: Uuid, min: Role) -> Resul
 }
 
 /// Trích `/projects/{pid}/...`: GET và `/query/` cần viewer, còn lại cần editor.
+#[derive(Clone)]
 pub struct Project(pub ProjectAccess, pub User);
 
 impl axum::extract::FromRequestParts<St> for Project {

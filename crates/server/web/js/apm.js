@@ -2,6 +2,7 @@
 import { h, s, get, post, go, card, head, table, stat, statu, empty, load, range, rangePicker, fmt, int, time, agoEl, btn, linkBtn, status, notice, kv, code, seg, icon, searchBox } from './core.js';
 import { lineChart, barChart, rank, tableBtn, color } from './charts.js';
 import { line } from './logs.js';
+import { marks } from './ops.js';
 
 const P = pid => `/projects/${pid}`;
 const PEER = { db: 'Cơ sở dữ liệu', messaging: 'Hàng đợi' };
@@ -24,9 +25,9 @@ export function services({ pid }) {
 
 export function service({ pid, name }) {
   const body = load(async () => {
-    const r = range.max(31 * 864e5), [d, errs] = await Promise.all([post(P(pid) + '/query/service', { ...r, name }), post(P(pid) + '/query/errors', { ...r, service: name })]), t = d.total, secs = (r.to - r.from) / 1000;
+    const r = range.max(31 * 864e5), [ev, d, errs] = await Promise.all([marks(pid, r, name), post(P(pid) + '/query/service', { ...r, name }), post(P(pid) + '/query/errors', { ...r, service: name })]), t = d.total, secs = (r.to - r.from) / 1000;
     if (!t?.n) return card(null, noTrace(pid));
-    const S = (k, f) => d.series.map(x => [x.t * 1000, f ? f(x) : x[k]]), o = { ...r, step: d.step };
+    const S = (k, f) => d.series.map(x => [x.t * 1000, f ? f(x) : x[k]]), o = { ...r, step: d.step, marks: ev };
     const c1 = lineChart([{ name: 'Request mỗi phút', points: S('n', x => x.n / d.step * 60) }], { ...o, unit: '' }), c2 = lineChart([{ name: 'Tỷ lệ lỗi', points: S('', rate), color: 'var(--critical)' }], { ...o, unit: 'percent' }), c3 = lineChart([['p50', 'Trung vị'], ['p95', 'p95'], ['p99', 'p99']].map(([k, n]) => ({ name: n, points: S(k) })), { ...o, unit: 'ms' });
     const red = [{ label: 'Lượt', num: true, get: x => fmt(x.n) }, { label: 'Lỗi', num: true, get: errCell }, { label: 'p50', num: true, get: x => fmt(x.p50, 'ms') }, { label: 'p95', num: true, get: x => fmt(x.p95, 'ms') }];
     return [h('div.stats', stat('Lưu lượng', flow(t.n, secs)[0], { unit: flow(t.n, secs)[1] }), statu('Tỷ lệ lỗi', rate(t), 'percent', { note: `${fmt(t.errors)} lỗi` }), statu('p95', t.p95, 'ms'), stat('Apdex', fmt(t.apdex), { note: 'Ngưỡng hài lòng 500 ms' })),

@@ -7,17 +7,20 @@ import * as syn from './synthetic.js';
 import * as apm from './apm.js';
 import * as alerts from './alerts.js';
 import * as org from './org.js';
+import * as ops from './ops.js';
+import * as open from './public.js';
 import * as admin from './admin.js';
 
 const app = document.getElementById('app');
 
-const PUBLIC = [['/login', auth.login], ['/forgot', auth.forgot], ['/set-password/:token', auth.setPassword]];
+const PUBLIC = [['/login', auth.login], ['/forgot', auth.forgot], ['/set-password/:token', auth.setPassword], ['/share/:token', open.share], ['/api', open.apiDocs]];
 const ROUTES = [
   ['/p/:pid/overview', mon.overview], ['/p/:pid/hosts', mon.hosts], ['/p/:pid/hosts/:name', mon.host], ['/p/:pid/metrics', mon.explorer], ['/p/:pid/dashboards', mon.dashboards], ['/p/:pid/dashboards/:id', mon.dashboard],
   ['/p/:pid/logs', logs.search], ['/p/:pid/patterns', logs.patterns], ['/p/:pid/pipelines', logs.pipelines], ['/p/:pid/archive', logs.archive], ['/p/:pid/mappings', logs.mappings],
   ['/p/:pid/checks', syn.checks], ['/p/:pid/checks/:id', syn.check], ['/p/:pid/slos', syn.slos],
   ['/p/:pid/services', apm.services], ['/p/:pid/services/:name', apm.service], ['/p/:pid/map', apm.map], ['/p/:pid/traces', apm.traces], ['/p/:pid/traces/:id', apm.trace], ['/p/:pid/errors', apm.errors], ['/p/:pid/errors/:fp', apm.error], ['/p/:pid/rum', apm.rum],
   ['/p/:pid/alerts/incidents', alerts.incidents], ['/p/:pid/alerts/incidents/:id', alerts.incident], ['/p/:pid/alerts/rules', alerts.rules], ['/p/:pid/alerts/channels', alerts.channels], ['/p/:pid/alerts/silences', alerts.silences],
+  ['/p/:pid/heartbeats', ops.heartbeats], ['/p/:pid/heartbeats/:id', ops.heartbeat], ['/p/:pid/alerts/oncall', ops.oncall], ['/p/:pid/status-pages', ops.statusPages], ['/p/:pid/status-pages/:id', ops.statusPage], ['/p/:pid/events', ops.events], ['/p/:pid/log-metrics', ops.logMetrics], ['/p/:pid/reports', ops.reports],
   ['/p/:pid/connect', org.connect], ['/p/:pid/settings', org.projectSettings],
   ['/o/:oid/projects', org.projects], ['/o/:oid/members', org.members], ['/o/:oid/groups', org.groups], ['/o/:oid/plan', org.plan], ['/o/:oid/invoices', org.invoices], ['/o/:oid/invoices/:id', org.invoice], ['/o/:oid/locations', org.locations], ['/o/:oid/audit', org.audit], ['/o/:oid/profile', org.profile],
   ['/r/:oid/overview', org.reseller], ['/r/:oid/clients', org.clients], ['/r/:oid/prices', org.prices], ['/r/:oid/invoices', org.invoices], ['/r/:oid/invoices/:id', org.invoice], ['/r/:oid/members', org.members], ['/r/:oid/brand', org.brand], ['/r/:oid/audit', org.audit], ['/r/:oid/profile', org.profile],
@@ -26,11 +29,11 @@ const ROUTES = [
 ];
 const NAV = {
   p: [['overview', 'Tổng quan', 'home'], ['alerts/incidents', 'Sự cố', 'bell'],
-    'Hạ tầng', ['hosts', 'Máy chủ', 'server'], ['metrics', 'Metric', 'chart'], ['dashboards', 'Dashboard', 'board'],
-    'Log', ['logs', 'Tìm kiếm log', 'log'], ['patterns', 'Mẫu log', 'board'], ['pipelines', 'Pipeline', 'flow'], ['archive', 'Lưu trữ vStorage', 'box'],
-    'Synthetic', ['checks', 'Bài kiểm tra', 'globe'], ['slos', 'SLO/SLA', 'target'],
+    'Hạ tầng', ['hosts', 'Máy chủ', 'server'], ['metrics', 'Metric', 'chart'], ['dashboards', 'Dashboard', 'board'], ['events', 'Mốc sự kiện', 'pin'],
+    'Log', ['logs', 'Tìm kiếm log', 'log'], ['patterns', 'Mẫu log', 'board'], ['pipelines', 'Pipeline', 'flow'], ['log-metrics', 'Metric từ log', 'chart'], ['archive', 'Lưu trữ vStorage', 'box'],
+    'Synthetic', ['checks', 'Bài kiểm tra', 'globe'], ['heartbeats', 'Heartbeat', 'refresh'], ['slos', 'SLO/SLA', 'target'], ['status-pages', 'Trang trạng thái', 'check'], ['reports', 'Báo cáo', 'bill'],
     'vAPM', ['services', 'Dịch vụ', 'store'], ['map', 'Bản đồ dịch vụ', 'flow'], ['traces', 'Trace', 'trace'], ['errors', 'Lỗi', 'bug'], ['rum', 'Trải nghiệm người dùng', 'user'],
-    'Cảnh báo', ['alerts/rules', 'Luật cảnh báo', 'shield'], ['alerts/channels', 'Kênh thông báo', 'bell'], ['alerts/silences', 'Tạm tắt cảnh báo', 'moon'],
+    'Cảnh báo', ['alerts/rules', 'Luật cảnh báo', 'shield'], ['alerts/channels', 'Kênh thông báo', 'bell'], ['alerts/oncall', 'Trực và leo thang', 'users'], ['alerts/silences', 'Tạm tắt cảnh báo', 'moon'],
     'Thiết lập', ['connect', 'Kết nối dữ liệu', 'key'], ['mappings', 'Data mapping', 'link'], ['settings', 'Dự án', 'gear']],
   o: [['projects', 'Dự án', 'board'], ['plan', 'Gói và lượng dùng', 'box'], ['invoices', 'Hóa đơn', 'bill'], 'Phân quyền', ['members', 'Thành viên', 'users'], ['groups', 'Nhóm quyền', 'shield'], 'Thiết lập', ['locations', 'Vị trí giám sát riêng', 'pin'], ['profile', 'Thông tin tổ chức', 'gear'], ['audit', 'Nhật ký hoạt động', 'log']],
   r: [['overview', 'Tổng quan', 'home'], ['clients', 'Khách hàng', 'users'], ['prices', 'Bảng giá', 'store'], ['invoices', 'Hóa đơn', 'bill'], 'Thiết lập', ['members', 'Thành viên', 'users'], ['brand', 'Thương hiệu', 'edit'], ['profile', 'Thông tin đại lý', 'gear'], ['audit', 'Nhật ký hoạt động', 'log']],
@@ -120,7 +123,7 @@ async function render() {
     ctx?.support && scope !== 'p' && h('span.tag.hide-sm', 'Đang hỗ trợ khách hàng'),
     scope === 'p' && h('a.btn.quiet.hide-sm', { href: `#/o/${ctx.org_id}/projects` }, icon('users'), 'Tổ chức'),
     btn('', () => theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'), { ic: 'moon', kind: 'quiet', title: 'Đổi nền sáng/tối' }),
-    popup([icon('user'), h('span.hide-sm.trunc', store.me.name || store.me.email)], () => [h('a', { href: '#/account' }, icon('gear'), 'Tài khoản và bảo mật'), h('button', { onclick: () => post('/auth/logout').then(() => { store.me = store.project = store.org = null; store.after = null; go('/login'); }).catch(fail) }, icon('out'), 'Đăng xuất')]));
+    popup([icon('user'), h('span.hide-sm.trunc', store.me.name || store.me.email)], () => [h('a', { href: '#/account' }, icon('gear'), 'Tài khoản và bảo mật'), h('a', { href: '#/api' }, icon('link'), 'REST API'), h('button', { onclick: () => post('/auth/logout').then(() => { store.me = store.project = store.org = null; store.after = null; go('/login'); }).catch(fail) }, icon('out'), 'Đăng xuất')]));
   const page = h('main.page');
   const main = h('div.main', { onclick: e => { if (!e.target.closest('.burger')) side.classList.remove('open'); } }, top,
     ctx && (ctx.status === 'suspended' || ctx.org_status === 'suspended') && h('div', { style: { padding: '12px 24px 0' } }, h('div.notice', 'Tổ chức đang tạm ngưng: dữ liệu mới không được tiếp nhận. Liên hệ đơn vị cung cấp để mở lại.')), page);

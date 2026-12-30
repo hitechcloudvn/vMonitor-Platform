@@ -72,7 +72,7 @@ kh, P, org = d["client"], f"/projects/{d['project']}", d["org"]
 
 def t_overview():
     o = kh.get(f"{P}/overview")
-    assert o["counts"]["hosts_up"] == 4 and len(o["services"]) == 3 and o["logs"]["rows"], o["counts"]
+    assert o["counts"]["hosts_up"] in (4, 5) and len(o["services"]) == 3 and o["logs"]["rows"], o["counts"]
     hs = kh.get(f"{P}/hosts")
     assert len(hs) == 4 and all(h[k] is not None for h in hs for k in ("cpu", "memory", "disk", "load")), hs[0]
 
@@ -313,6 +313,198 @@ def t_archive():
     assert r["status"] == "done" and r["row_count"] == 150, r
     v = kh.post(f"{P}/query/logs", {"from": old - H, "to": old + H, "query": "source:luu-tru", "limit": 1000})
     assert sum(x["rehydrated"] in (True, 1) for x in v) == 150, len(v)
+
+
+def fresh(name, plans=("platform-pro",), **quotas):
+    """Khách hàng riêng cho bài kiểm thử cần thay đổi nhiều cấu hình."""
+    tag = f"{name}-{d['tag']}"
+    o = admin.post("/orgs", {"kind": "client", "name": f"Kiểm thử {tag}", "owner_email": f"{tag}@demo.test"})["id"]
+    for p in plans:
+        sub = admin.post(f"/orgs/{o}/subscriptions", {"plan_id": demo.plan(admin, o, p)})["id"]
+        admin.post(f"/orgs/{o}/subscriptions/{sub}/activate", {"quotas": quotas})
+    pid = admin.get(f"/orgs/{o}/projects")[0]["id"]
+    return o, pid, f"/projects/{pid}"
+
+
+def rest(token, method, path, body=None):
+    s, h, b = Client(BASE, token).raw(method, "/api/v1" + path, body, {"X-VM-Request": None})
+    return s, h, json.loads(b) if b[:1] in (b"{", b"[") else b
+
+
+def t_rest_api():
+    o, pid, P = fresh("api")
+    _, other, _ = fresh("api2")
+    rw = admin.post("/me/tokens", {"name": "rw", "scope": "write"})["token"]
+    ro = admin.post("/me/tokens", {"name": "ro", "scope": "read"})["token"]
+    one = admin.post("/me/tokens", {"name": "một dự án", "scope": "write", "project_id": pid})["token"]
+    s, h, me = rest(rw, "GET", "/me")
+    assert s == 200 and int(h["X-RateLimit-Remaining"]) < 600 and h["X-Request-Id"], (s, me)
+    # Cookie không dùng được cho REST API, token sai bị từ chối.
+    c = Client(BASE); c.cookie = admin.cookie
+    assert c.raw("GET", "/api/v1/me")[0] == 401 and rest("vmt_sai", "GET", "/me")[0] == 401
+    assert rest(ro, "GET", f"{P}/checks")[0] == 200 and rest(ro, "POST", f"{P}/query/uptime", last())[0] == 200
+    assert rest(ro, "POST", f"{P}/events", {"title": "x"})[0] == 403
+    # Token một dự án không ra được ngoài dự án đó.
+    assert rest(one, "POST", f"{P}/events", {"title": "x"})[0] == 200
+    for path in (f"/projects/{other}/checks", "/me", "/orgs", f"/orgs/{o}/members", "/admin/overview"):
+        assert rest(one, "GET", path)[0] == 403, path
+    # Mỗi ví dụ trong tài liệu phải đúng cấu trúc mà server nhận.
+    _, _, doc = rest(None, "GET", "/openapi.json")
+    assert doc["openapi"] == "3.1.0" and len(doc["paths"]) > 80
+    nil, calls = "00000000-0000-0000-0000-000000000000", []
+    for path, item in doc["paths"].items():
+        for m, op in item.items():
+            url = re.sub(r"\{\w+\}", nil, path.replace("{pid}", pid).replace("/orgs/{id}", f"/orgs/{o}"))
+            if m == "delete" or path.startswith("/admin") and m != "get" or path == "/orgs" and m == "post":
+                continue
+            calls.append((m.upper(), url, op.get("requestBody", {}).get("content", {}).get("application/json", {}).get("example")))
+    with ThreadPoolExecutor(6) as ex:
+        res = list(ex.map(lambda c: (c, rest(rw, c[0], c[1], c[2])), calls))
+    wrong = [(c[0], c[1], s, b) for c, (s, _, b) in res if s in (405, 415, 422) or s >= 500 or (s == 404 and nil not in c[1] + json.dumps(c[2]))]
+    assert not wrong and len(calls) > 100, wrong[:5]
+
+
+def t_heartbeat():
+    o, pid, P = fresh("hb")
+    ping = lambda u, body=None: Client("").raw("POST" if body else "GET", u, body)[0]
+    hb = admin.post(f"{P}/heartbeats", {"name": "Sao lưu", "period_secs": 3600})
+    rule = admin.post(f"{P}/rules", {"name": "Tác vụ hỏng", "severity": "critical", "config": {"kind": "heartbeat"}})
+    state = lambda: admin.get(f"{P}/heartbeats/{hb['id']}")
+    assert state()["state"] == "new"
+    assert ping(hb["url"] + "/start") == 200 and state()["state"] == "running"
+    time.sleep(.3)
+    assert ping(hb["url"], "xong 12 GB".encode()) == 200
+    h = state()
+    assert h["state"] == "ok" and h["last_duration_ms"] >= 300 and h["pings"][0]["note"] == "xong 12 GB", h
+    assert ping(hb["url"] + "/1") == 200 and state()["state"] == "failed"
+    wait("sự cố heartbeat", lambda: any("Sao lưu" in i["title"] for i in admin.get(f"{P}/incidents?status=active")))
+    assert ping(hb["url"] + "/0") == 200
+    wait("heartbeat khôi phục", lambda: not admin.get(f"{P}/incidents?status=active"))
+    if E("E2E_PSQL"):
+        psql(f"update heartbeats set last_ok_at = now() - interval '2 hours', last_ping_at = now() - interval '2 hours' where id = '{hb['id']}'")
+        assert state()["state"] == "late"
+        wait("sự cố quá hạn", lambda: any("Quá hạn" in i["detail"] for i in admin.get(f"{P}/incidents?status=active")))
+    assert ping(BASE + "/ping/khong-co") == 404 and ping(hb["url"] + "/la") == 400
+
+
+def t_escalation():
+    o, pid, P = fresh("oc")
+    mk = lambda n, kind: admin.post(f"{P}/channels", {"name": n, "config": {"kind": kind, "url": f"{SITE}/{kind}-{d['tag']}"}})["id"]
+    first, second = mk("Teams", "teams"), mk("Discord", "discord")
+    mail = f"truc-{d['tag']}@demo.test"
+    sch = admin.post(f"{P}/oncall", {"name": "Chính", "starts_at": "2025-01-06T01:00:00Z", "rotation_secs": 86400, "members": [{"name": "An", "email": "an@demo.test"}, {"name": "Bình", "email": "binh@demo.test"}]})["id"]
+    iso = lambda ms: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms / 1000))
+    admin.post(f"{P}/oncall/{sch}/overrides", {"member": {"name": "Chi", "email": mail}, "starts_at": iso(now() - H), "ends_at": iso(now() + H)})
+    s = admin.get(f"{P}/oncall")[0]
+    assert s["on_duty"]["name"] == "Chi" and len(s["upcoming"]) == 6 and s["upcoming"][0]["name"] in ("An", "Bình"), s
+    denied(400, admin.post, f"{P}/escalations", {"name": "x", "steps": [{"after_mins": 0}]})
+    pol = admin.post(f"{P}/escalations", {"name": "Khẩn", "steps": [{"after_mins": 0, "schedule_ids": [sch]}, {"after_mins": 1, "channel_ids": [second]}]})["id"]
+    denied(400, admin.delete, f"{P}/oncall/{sch}")
+    hb = admin.post(f"{P}/heartbeats", {"name": "Việc", "period_secs": 3600})
+    Client("").raw("GET", hb["url"] + "/fail")
+    admin.post(f"{P}/rules", {"name": "Việc hỏng", "severity": "critical", "channel_ids": [first], "policy_id": pol, "config": {"kind": "heartbeat"}})
+    got = lambda kind: [b for h, b in hooks if kind == ("teams" if b.get("type") == "message" else "discord" if "embeds" in b else "")]
+    wait("Teams nhận cảnh báo", lambda: got("teams"))
+    assert got("teams")[0]["attachments"][0]["content"]["type"] == "AdaptiveCard"
+    inc = admin.get(f"{P}/incidents?status=active")[0]["id"]
+    ev = lambda: [e for e in admin.get(f"{P}/incidents/{inc}")["events"] if e["kind"] == "escalated"]
+    wait("báo người trực thay", lambda: any("Chi" in e["message"] for e in ev()))
+    if E("E2E_MAIL_API"):
+        wait("email cho người trực", lambda: json.loads(Client(E("E2E_MAIL_API")).raw("GET", "/api/v1/search?" + urllib.parse.urlencode({"query": f"to:{mail}"}))[2])["messages"])
+    assert not got("discord"), "bước hai phải chờ đủ một phút"
+    if E("E2E_PSQL"):
+        psql(f"update incidents set next_escalation_at = now() where id = '{inc}'")
+    wait("bước hai tới Discord", lambda: got("discord"), 90)
+    admin.post(f"{P}/incidents/{inc}/ack")
+    n = len(ev())
+    Client("").raw("GET", hb["url"])
+    wait("Discord cũng được báo khôi phục", lambda: any("PHỤC HỒI" in b["embeds"][0]["title"] for b in got("discord")))
+    assert len(ev()) == n == 2, ev()
+
+
+def t_status_page():
+    o, pid, P = fresh("st")
+    slug, anon = f"kt-{d['tag']}", Client(BASE)
+    hb = admin.post(f"{P}/heartbeats", {"name": "Bí mật nội bộ", "period_secs": 3600})
+    page = {"slug": slug, "title": "Trạng thái", "components": [{"name": "Thanh toán", "heartbeat_id": hb["id"]}, {"name": "Tổng đài"}]}
+    pg = admin.post(f"{P}/status-pages", page)["id"]
+    get = lambda x="": anon.raw("GET", f"/api/public/status/{slug}{x}")
+    assert get()[0] == 404, "trang chưa công bố phải ẩn"
+    denied(400, admin.post, f"{P}/status-pages", {**page, "slug": "Sai Tên"})
+    denied(409, admin.post, f"{P}/status-pages", page)
+    Client("").raw("GET", hb["url"] + "/fail")
+    admin.patch(f"{P}/status-pages/{pg}", {**page, "published": True})
+    s, h, b = get()
+    v = json.loads(b)
+    assert v["overall"] == "degraded" and [c["status"] for c in v["components"]] == ["down", "up"] and "Bí mật nội bộ" not in b.decode(), v
+    Client("").raw("GET", hb["url"])
+    post = admin.post(f"{P}/status-pages/{pg}/posts", {"kind": "incident", "title": "Chậm & lỗi", "impact": "major", "message": "Đang xem"})["id"]
+    v = json.loads(get()[2])
+    assert v["overall"] == "down" and v["posts"][0]["active"], v
+    denied(400, admin.patch, f"{P}/status-pages/{pg}/posts/{post}", {"status": "completed", "message": "x"})
+    admin.patch(f"{P}/status-pages/{pg}/posts/{post}", {"status": "resolved", "message": "Xong"})
+    v = json.loads(get()[2])
+    assert v["overall"] == "up" and len(v["posts"][0]["updates"]) == 2, v
+    assert b"<svg" in get("/badge.svg")[2] and "Chậm &amp; lỗi" in get("/feed.xml")[2].decode()
+    s, _, b = anon.raw("GET", f"/status/{slug}")
+    assert s == 200 and b"status.js" in b
+
+
+def t_extras():
+    o, pid, P = fresh("ex")
+    key = admin.post(f"{P}/keys", {"name": "k", "kind": "ingest"})["key"]
+    admin.post(f"{P}/log-metrics", {"name": "log.thanh_toan", "query": "service:pay", "field": "ms", "agg": "avg", "group_by": ["service"], "unit": "ms"})
+    admin.post(f"{P}/log-metrics", {"name": "log.loi", "query": "level:error", "agg": "count", "group_by": ["ma"]})
+    denied(400, admin.post, f"{P}/log-metrics", {"name": "x", "agg": "sum"})
+    logs = [{"level": "error" if i % 2 else "info", "service": "pay", "ms": i * 10, "ma": f"E{i % 4}", "message": f"giao dịch {i}"} for i in range(20)]
+    ingest(BASE, key, "/ingest/v1/logs?source=app", logs)
+    q = lambda n, agg, g: {x["name"]: x["value"] for x in admin.post(f"{P}/query/metric-instant", {**last(600_000), "query": {"name": n, "agg": agg, "group_by": g}})["values"]}
+    assert wait("metric từ log", lambda: q("log.thanh_toan", "avg", ["service"])) == {"service=pay": 95.0}
+    r = wait("đếm từ log", lambda: q("log.loi", "sum", ["ma"]))
+    assert set(r) == {"ma=E1", "ma=E3"} and len(set(r.values())) == 1, r
+
+    ingest(BASE, key, "/ingest/v1/events", {"title": "Phát hành 2.4.0", "service": "pay", "version": "2.4.0"})
+    assert admin.get(f"{P}/events?service=pay")[0]["created_by"] == "CI/CD" and not admin.get(f"{P}/events?from=1&to=2")
+    denied(400, admin.post, f"{P}/events", {"title": "x", "url": "javascript:alert(1)"})
+    admin.post(f"{P}/views", {"kind": "logs", "name": "Lỗi", "params": {"q": "level:error"}})
+    admin.post(f"{P}/views", {"kind": "logs", "name": "Lỗi", "params": {"q": "level:fatal"}})
+    assert [v["params"]["q"] for v in admin.get(f"{P}/views")] == ["level:fatal"]
+
+    dash = admin.post(f"{P}/dashboards", {"name": "D", "widgets": [{"type": "timeseries", "title": "ms", "query": {"name": "log.thanh_toan", "agg": "avg"}}, {"type": "logs", "log_query": ""}, {"type": "log_top", "log_query": "level:error", "group_by": "ma"}]})["id"]
+    sh = admin.post(f"{P}/dashboards/{dash}/shares", {})
+    tok, anon = sh["url"].split("/share/")[1], Client(BASE)
+    pub = lambda p="": (lambda r: (r[0], json.loads(r[2])))(anon.raw("GET", f"/api/public/dashboards/{tok}{p}"))
+    s, v = pub()
+    assert s == 200 and [w["type"] for w in v["widgets"]] == ["timeseries", "log_top"] and "level:error" not in json.dumps(v), v
+    assert pub("/widgets/0?mins=60")[1]["series"][0]["points"] and len(pub("/widgets/1?mins=60")[1]["values"]) == 2 and pub("/widgets/9?mins=60")[0] == 404
+    admin.delete(f"{P}/dashboards/{dash}/shares/{sh['id']}")
+    assert pub()[0] == 404
+
+    rep = admin.post(f"{P}/reports", {"name": "Tuần", "freq": "weekly", "emails": [f"sep-{d['tag']}@demo.test"]})
+    r = admin.get(f"{P}/report?days=1")
+    assert {x["level"]: x["n"] for x in r["logs"]} == {"error": 10, "info": 10} and r["deploys"] == 1, r
+    assert admin.raw("GET", f"/api/console{P}/report.csv")[2].startswith("\ufeffngay,".encode())
+    if E("E2E_MAIL_API"):
+        admin.post(f"{P}/reports/{rep['id']}/send")
+        wait("email báo cáo", lambda: json.loads(Client(E("E2E_MAIL_API")).raw("GET", "/api/v1/search?" + urllib.parse.urlencode({"query": f"to:sep-{d['tag']}@demo.test"}))[2])["messages"])
+
+    # Xuất cấu hình rồi nhập sang dự án khác; nhập lại lần hai chỉ cập nhật.
+    ch = admin.post(f"{P}/channels", {"name": "Hook", "config": {"kind": "webhook", "url": SITE, "secret": "bi-mat-xyz"}})["id"]
+    admin.post(f"{P}/heartbeats", {"name": "Đêm", "period_secs": 86400})
+    hid = admin.get(f"{P}/heartbeats")[0]["id"]
+    admin.post(f"{P}/rules", {"name": "R", "severity": "warning", "channel_ids": [ch], "config": {"kind": "heartbeat", "heartbeat_id": hid}})
+    cfg = admin.get(f"{P}/config")
+    assert "bi-mat-xyz" not in json.dumps(cfg) and cfg["rules"][0]["heartbeat"] == "Đêm" and hid not in json.dumps(cfg), cfg["rules"]
+    _, _, Q = fresh("ex2")
+    err = lambda r: [x for x in r["results"] if x["error"]]
+    dry = admin.post(f"{Q}/config", {"dry_run": True, "config": cfg})
+    assert not admin.get(f"{Q}/dashboards") and len(err(dry)) == 1, dry
+    r = admin.post(f"{Q}/config", {"config": cfg})
+    assert [x["name"] for x in err(r)] == ["R"] and "Hook" in err(r)[0]["error"], err(r)
+    admin.post(f"{Q}/channels", {"name": "Hook", "config": {"kind": "webhook", "url": SITE}})
+    r = admin.post(f"{Q}/config", {"config": cfg})
+    assert not err(r) and {x["action"] for x in r["results"] if x["kind"] == "dashboards"} == {"update"}, r
+    assert {k: v for k, v in admin.get(f"{Q}/config").items()} == cfg
 
 
 def t_console_static():

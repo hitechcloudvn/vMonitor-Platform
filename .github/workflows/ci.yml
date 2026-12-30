@@ -1,0 +1,87 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Cú pháp JavaScript
+        run: for f in crates/server/web/js/*.js; do node --check --input-type=module < "$f"; done
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: vmonitor, POSTGRES_PASSWORD: vmonitor, POSTGRES_DB: vmonitor }
+        ports: ["55432:5432"]
+        options: --name vm-pg --health-cmd "pg_isready -U vmonitor" --health-interval 5s --health-retries 20
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8-alpine
+        env: { CLICKHOUSE_USER: vmonitor, CLICKHOUSE_PASSWORD: vmonitor, CLICKHOUSE_DB: vmonitor }
+        ports: ["58123:8123"]
+        options: --health-cmd "wget -qO- http://127.0.0.1:8123/ping" --health-interval 5s --health-retries 20
+      mail:
+        image: axllent/mailpit:latest
+        ports: ["51025:1025", "58025:8025"]
+      s3:
+        image: rustfs/rustfs:latest
+        env: { RUSTFS_ACCESS_KEY: vmonitor, RUSTFS_SECRET_KEY: vmonitor-secret }
+        ports: ["59000:9000"]
+    env:
+      VM_LISTEN: 127.0.0.1:18080
+      VM_GRPC_LISTEN: 127.0.0.1:14317
+      VM_DATABASE_URL: postgres://vmonitor:vmonitor@127.0.0.1:55432/vmonitor
+      VM_CLICKHOUSE_URL: http://127.0.0.1:58123
+      VM_CLICKHOUSE_USER: vmonitor
+      VM_CLICKHOUSE_PASSWORD: vmonitor
+      VM_CLICKHOUSE_DB: vmonitor
+      VM_PUBLIC_URL: http://127.0.0.1:18080
+      VM_ALLOW_PRIVATE_EGRESS: "true"
+      # Chỉ dùng cho cơ sở dữ liệu tạm của CI.
+      VM_ADMIN_EMAIL: admin@vmonitor.test
+      VM_ADMIN_PASSWORD: CI-Only-Password-1
+      E2E_URL: http://127.0.0.1:18080
+      E2E_BIN: target/debug
+      E2E_SMTP: 127.0.0.1:51025
+      E2E_MAIL_API: http://127.0.0.1:58025
+      E2E_S3: http://127.0.0.1:59000
+      E2E_S3_KEY: vmonitor
+      E2E_S3_SECRET: vmonitor-secret
+      E2E_PSQL: docker exec vm-pg psql -U vmonitor
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --workspace --locked
+      - name: Chạy server
+        run: |
+          export VM_MASTER_KEY=$(target/debug/vmonitor-server gen-key)
+          target/debug/vmonitor-server create-admin --email "$VM_ADMIN_EMAIL"
+          nohup target/debug/vmonitor-server serve > server.log 2>&1 &
+          timeout 60 sh -c 'until curl -fsS $VM_PUBLIC_URL/healthz; do sleep 1; done'
+      - run: python3 tests/e2e.py
+      - name: Kiểm thử giao diện
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps chromium
+          UI_SHOT=ui-fail node tests/ui.cjs
+      - if: failure()
+        run: tail -n 200 server.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: ui-fail, path: "ui-fail*.png", if-no-files-found: ignore }

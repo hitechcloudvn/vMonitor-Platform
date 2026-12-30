@@ -2,6 +2,7 @@
 import { h, get, post, patch, del, go, card, head, table, stat, statu, status, sev, meter, empty, load, range, rangePicker, fmt, parts, int, agoEl, time, btn, linkBtn, confirm, toast, formDialog, form, searchBox, can, seg, store, kv, debounce, icon, notice, INC } from './core.js';
 import { lineChart, barChart, rank, tableBtn, LEVELS, LCOL, color } from './charts.js';
 import { every } from './main.js';
+import { marks, shareDialog } from './ops.js';
 
 const P = pid => `/projects/${pid}`;
 export const pivotLevels = d => { const m = new Map(); for (const r of d.rows) { const o = m.get(r.t) || { t: r.t }; o[r.level] = (o[r.level] || 0) + r.n; m.set(r.t, o); } return [...m.values()]; };
@@ -62,8 +63,8 @@ const AGG = [['avg', 'Trung bình'], ['max', 'Lớn nhất'], ['min', 'Nhỏ nh�
 /** Thẻ biểu đồ một truy vấn metric. */
 export function chartCard(pid, w, right) {
   const slot = h('span'), body = load(async () => {
-    const r = range.get(), [d, m] = await Promise.all([post(P(pid) + '/query/metric', { ...r, query: w.query }), mappings(pid)]), unit = unitOf(w.query.name, d.unit, m) + (d.rate && !/\/s$/.test(d.unit) ? '/s' : '');
-    const c = lineChart(d.series, { ...r, unit: unit === '1/s' ? '/s' : unit, step: d.step, threshold: w.threshold, label: w.title });
+    const r = range.get(), [d, m, ev] = await Promise.all([post(P(pid) + '/query/metric', { ...r, query: w.query }), mappings(pid), marks(pid, r)]), unit = unitOf(w.query.name, d.unit, m) + (d.rate && !/\/s$/.test(d.unit) ? '/s' : '');
+    const c = lineChart(d.series, { ...r, unit: unit === '1/s' ? '/s' : unit, step: d.step, threshold: w.threshold, label: w.title, marks: ev });
     slot.replaceChildren(...[tableBtn(c)].filter(Boolean));
     return [c, d.series.length > 8 && h('p.small.muted', `Đang hiện 8 trong ${d.series.length}${d.truncated ? '+' : ''} chuỗi. Thêm bộ lọc để thu hẹp.`)];
   });
@@ -102,11 +103,11 @@ export async function explorer({ pid, query, role }) {
   const draw = debounce(() => {
     const v = b.value(); if (!v.name) return;
     const body = load(async () => {
-      const r = range.get(), [d, m] = await Promise.all([post(P(pid) + '/query/metric', { ...r, query: v }), mappings(pid)]), unit = unitOf(v.name, d.unit, m) + (d.rate && !/\/s$/.test(d.unit) ? '/s' : ''), idx = new Map(d.series.map((s, i) => [s.name, i]));
+      const r = range.get(), [d, m, ev] = await Promise.all([post(P(pid) + '/query/metric', { ...r, query: v }), mappings(pid), marks(pid, r)]), unit = unitOf(v.name, d.unit, m) + (d.rate && !/\/s$/.test(d.unit) ? '/s' : ''), idx = new Map(d.series.map((s, i) => [s.name, i]));
       if (![...picked].some(n => idx.has(n))) { picked.clear(); [...d.series].slice(0, 8).forEach(s => picked.add(s.name)); }
       const slot = h('div'), stats = s => { const v = s.points.map(p => p[1]); return { min: Math.min(...v), max: Math.max(...v), avg: v.reduce((a, b) => a + b, 0) / v.length, last: v[v.length - 1] }; };
       // Màu gắn với vị trí ổn định của chuỗi, không đổi khi bật tắt chuỗi khác.
-      const plot = () => slot.replaceChildren(lineChart(d.series.filter(s => picked.has(s.name)).map(s => ({ ...s, color: color(idx.get(s.name) % 8) })), { ...r, unit, step: d.step, height: 300 }));
+      const plot = () => slot.replaceChildren(lineChart(d.series.filter(s => picked.has(s.name)).map(s => ({ ...s, color: color(idx.get(s.name) % 8) })), { ...r, unit, step: d.step, height: 300, marks: ev }));
       plot();
       return [card(v.name, slot, { right: d.rate && h('span.tag', 'Tốc độ mỗi giây') }), h('section.card.flush', h('div.body', table([
         { label: '', cls: 'fit', get: s => h('input', { type: 'checkbox', checked: picked.has(s.name), 'aria-label': 'Hiện ' + s.name, onchange: e => { if (e.target.checked && picked.size >= 8) { e.target.checked = false; return toast('Biểu đồ hiện tối đa 8 chuỗi, hãy bỏ bớt một chuỗi trước.', true); } e.target.checked ? picked.add(s.name) : picked.delete(s.name); plot(); } }) },
@@ -173,8 +174,8 @@ export async function dashboard({ pid, id, query, role }) {
     grid.replaceChildren(...d.widgets.map((w, i) => widget(pid, w, edit && [i > 0 && btn('←', () => move(i, -1), { kind: 'quiet sm', title: 'Đưa lên trước' }), i < d.widgets.length - 1 && btn('→', () => move(i, 1), { kind: 'quiet sm', title: 'Đưa ra sau' }), btn('', () => editW(i), { ic: 'edit', kind: 'quiet sm', title: 'Sửa' }), btn('', () => { d.widgets.splice(i, 1); draw(); }, { ic: 'trash', kind: 'quiet sm', title: 'Bỏ' })])));
     if (!d.widgets.length) grid.replaceChildren(card(null, empty('Dashboard chưa có widget.', can(role, 'editor') && btn('Thêm widget', () => { edit = true; editW(); draw(); }, { ic: 'plus', kind: 'primary' }))));
     bar.replaceChildren(rangePicker(draw), ...(preset || !can(role, 'editor') ? [] : edit ? [btn('Thêm widget', () => editW(), { ic: 'plus' }), btn('Lưu dashboard', async () => { await patch(`${P(pid)}/dashboards/${id}`, d); edit = false; toast('Đã lưu dashboard'); draw(); }, { kind: 'primary' })]
-      : [btn('Chỉnh sửa', () => { edit = true; draw(); }, { ic: 'edit' }), btn('Đổi tên', () => formDialog('Đổi tên dashboard', [{ name: 'name', label: 'Tên', value: d.name, required: true, full: true }, { name: 'description', label: 'Mô tả', value: d.description, full: true }], async v => { Object.assign(d, v); await patch(`${P(pid)}/dashboards/${id}`, d); title.replaceWith(title = h('h1', d.name)); })),
-        btn('', async () => { if (await confirm('Xóa dashboard?', `"${d.name}" sẽ bị xóa cho mọi người trong dự án.`)) { await del(`${P(pid)}/dashboards/${id}`); go(`/p/${pid}/dashboards`); } }, { ic: 'trash', kind: 'danger', title: 'Xóa dashboard' })]));
+      : [btn('Chỉnh sửa', () => { edit = true; draw(); }, { ic: 'edit' }), can(role, 'admin') && btn('Chia sẻ', () => shareDialog(pid, id), { ic: 'link' }), btn('Đổi tên', () => formDialog('Đổi tên dashboard', [{ name: 'name', label: 'Tên', value: d.name, required: true, full: true }, { name: 'description', label: 'Mô tả', value: d.description, full: true }], async v => { Object.assign(d, v); await patch(`${P(pid)}/dashboards/${id}`, d); title.replaceWith(title = h('h1', d.name)); })),
+        btn('', async () => { if (await confirm('Xóa dashboard?', `"${d.name}" sẽ bị xóa cho mọi người trong dự án.`)) { await del(`${P(pid)}/dashboards/${id}`); go(`/p/${pid}/dashboards`); } }, { ic: 'trash', kind: 'danger', title: 'Xóa dashboard' })].filter(Boolean)));
   };
   let title = h('h1', d.name);
   draw();

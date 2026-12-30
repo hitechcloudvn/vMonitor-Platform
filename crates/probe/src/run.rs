@@ -189,9 +189,9 @@ async fn scenario(steps: &[ScenarioStep], p: Policy) -> Result<Outcome> {
         let start = Instant::now();
         let res = async {
             let r = http::fetch(&spec, p).await?;
-            check(&spec, &r, ms(start)).map_err(|e| (e, r.status)).map(|_| r).or_else(|(e, st)| {
+            check(&spec, &r, ms(start)).map_err(|e| (e, r.status)).map(|_| r).map_err(|(e, st)| {
                 o.status = st;
-                Err(e)
+                e
             })
         }
         .await;

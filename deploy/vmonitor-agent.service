@@ -1,0 +1,17 @@
+[Unit]
+Description=vMonitor Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/vmonitor-agent --config /etc/vmonitor/agent.toml
+Restart=always
+RestartSec=5
+StateDirectory=vmonitor
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

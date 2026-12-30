@@ -1,0 +1,64 @@
+name: vmonitor
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vmonitor
+      POSTGRES_DB: vmonitor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?đặt POSTGRES_PASSWORD trong .env}
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD, pg_isready, -U, vmonitor]
+      interval: 5s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: vmonitor
+      CLICKHOUSE_DB: vmonitor
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?đặt CLICKHOUSE_PASSWORD trong .env}
+    volumes: [clickhouse:/var/lib/clickhouse]
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: [CMD, wget, -qO-, "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      retries: 20
+
+  server:
+    image: ghcr.io/hitechcloudvn/vmonitor-platform-server:${VM_VERSION:-latest}
+    build: { context: ., target: server }
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+    environment:
+      VM_DATABASE_URL: postgres://vmonitor:${POSTGRES_PASSWORD}@postgres:5432/vmonitor
+      VM_CLICKHOUSE_URL: http://clickhouse:8123
+      VM_CLICKHOUSE_USER: vmonitor
+      VM_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      VM_CLICKHOUSE_DB: vmonitor
+      VM_MASTER_KEY: ${VM_MASTER_KEY:?đặt VM_MASTER_KEY trong .env}
+      VM_PUBLIC_URL: ${VM_PUBLIC_URL:-http://localhost:8080}
+      VM_TRUST_PROXY: ${VM_TRUST_PROXY:-false}
+    ports:
+      - ${VM_BIND:-127.0.0.1}:8080:8080
+      - ${VM_BIND:-127.0.0.1}:4317:4317
+
+  # Điểm giám sát công cộng đầu tiên. Tạo vị trí trong Quản trị nền tảng > Vị trí giám sát rồi chạy:
+  #   VM_LOCATION_TOKEN=... docker compose --profile probe up -d probe
+  probe:
+    image: ghcr.io/hitechcloudvn/vmonitor-platform-probe:${VM_VERSION:-latest}
+    build: { context: ., target: probe }
+    profiles: [probe]
+    restart: unless-stopped
+    environment:
+      VM_SERVER: http://server:8080
+      VM_LOCATION_TOKEN: ${VM_LOCATION_TOKEN:-}
+
+volumes:
+  postgres:
+  clickhouse:

@@ -1,3 +1,6 @@
+// Kết quả truy vấn SQL là bộ giá trị có kiểu ghi ngay tại chỗ, tách thành kiểu riêng chỉ khó đọc hơn.
+#![allow(clippy::type_complexity)]
+
 mod access;
 mod alerting;
 mod api;
@@ -10,17 +13,25 @@ mod crypto;
 mod db;
 mod error;
 mod ingest;
+mod logmetrics;
 mod logquery;
 mod netguard;
 mod notify;
+mod openapi;
 mod pipeline;
 mod query;
 mod quota;
+mod report;
 mod s3;
 mod settings;
 mod state;
 mod web;
 mod worker;
+
+// Bộ cấp phát của musl chậm khi nhiều luồng; bản phát hành liên kết tĩnh nên dùng mimalloc.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use anyhow::{bail, Context, Result};
 use axum::{
@@ -108,6 +119,8 @@ async fn connect(cfg: Config) -> Result<St> {
         quota_cache: Default::default(),
         ingest_cache: Default::default(),
         pipeline_cache: Default::default(),
+        logmetric_cache: Default::default(),
+        status_cache: Default::default(),
         month_usage: Default::default(),
         pending_usage: Default::default(),
         known: Default::default(),
@@ -160,9 +173,18 @@ fn app(st: St) -> Router {
         .route("/api/v1/write", post(ingest::prom::remote_write))
         .route("/ingest/v1/metrics", post(ingest::agent::metrics))
         .route("/ingest/v1/logs", post(ingest::agent::logs))
+        .route("/ingest/v1/events", post(api::extras::ingest_event))
         .layer(DefaultBodyLimit::max(20 << 20));
+    let v1 = api::v1(st.clone())
+        .fallback(|| async { error::not_found() })
+        .layer(DefaultBodyLimit::max(2 << 20))
+        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-store")));
+    // Trang trạng thái, dashboard chia sẻ và heartbeat không cần đăng nhập.
+    let open = Router::new().nest("/api/public", api::public()).merge(api::heartbeats::ping_routes()).layer(DefaultBodyLimit::max(64 << 10));
     Router::new()
         .nest("/api/console", api)
+        .nest("/api/v1", v1)
+        .merge(open)
         .merge(ingest)
         .merge(rum)
         .route("/healthz", get(health))

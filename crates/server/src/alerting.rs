@@ -64,6 +64,8 @@ pub enum RuleConfig {
     Rum { field: String, #[serde(default)] app: String, condition: Cond, threshold: f64, #[serde(default = "window")] window_secs: i64 },
     /// Lỗi khi ít nhất `min_locations` vị trí thất bại `fail_count` lần liên tiếp.
     Check { #[serde(default)] check_id: Option<Uuid>, #[serde(default = "one")] min_locations: i64, #[serde(default = "one")] fail_count: i64 },
+    /// Tác vụ định kỳ không báo về đúng hạn hoặc tự báo thất bại.
+    Heartbeat { #[serde(default)] heartbeat_id: Option<Uuid> },
     /// Tốc độ đốt ngân sách lỗi trong một giờ.
     Slo { slo_id: Uuid, burn_rate: f64 },
 }
@@ -89,6 +91,7 @@ impl RuleConfig {
             RuleConfig::Rum { .. } => "rum",
             RuleConfig::Check { .. } => "check",
             RuleConfig::Slo { .. } => "slo",
+            RuleConfig::Heartbeat { .. } => "heartbeat",
         }
     }
 
@@ -114,6 +117,7 @@ impl RuleConfig {
                 }
                 (*window_secs, *condition, *threshold)
             }
+            RuleConfig::Heartbeat { .. } => return Ok(()),
             RuleConfig::HostDown { silent_secs } => {
                 return if (120..=86400).contains(silent_secs) { Ok(()) } else { Err(bad("Thời gian mất kết nối từ 120 đến 86400 giây")) }
             }
@@ -195,6 +199,29 @@ impl RuleConfig {
                     })
                     .collect()
             }
+            RuleConfig::Heartbeat { heartbeat_id } => {
+                let l: Vec<(String, String, f64)> = sqlx::query_as(&format!(
+                    "select 'heartbeat=' || name, {}, extract(epoch from now() - coalesce(last_ping_at, created_at))::float8
+                     from heartbeats h where project_id = $1 and enabled and ($2::uuid is null or id = $2)",
+                    crate::api::heartbeats::STATE
+                ))
+                .bind(project)
+                .bind(heartbeat_id)
+                .fetch_all(&st.pg)
+                .await?;
+                l.into_iter()
+                    .map(|(group, state, value)| Eval {
+                        hit: matches!(state.as_str(), "late" | "failed"),
+                        detail: match state.as_str() {
+                            "failed" => "Tác vụ báo thất bại".into(),
+                            "late" => format!("Quá hạn, lần báo cuối cách đây {} phút", fmt((value / 60.0).round())),
+                            _ => "Tác vụ chạy đúng hạn".into(),
+                        },
+                        group,
+                        value,
+                    })
+                    .collect()
+            }
             RuleConfig::Slo { slo_id, burn_rate } => {
                 let r: Option<(String, Value, f64, i32)> =
                     sqlx::query_as("select name, source, target_percent, window_days from slos where id = $1 and project_id = $2").bind(slo_id).bind(project).fetch_optional(&st.pg).await?;
@@ -226,13 +253,14 @@ struct Rule {
     renotify_secs: i32,
     notify_resolved: bool,
     message: String,
+    policy_id: Option<Uuid>,
     project: String,
     brand: Option<String>,
 }
 
 pub async fn tick(st: &St) -> Result<()> {
     let rules: Vec<Rule> = sqlx::query_as(
-        "select r.id, r.project_id, r.name, r.config, r.severity, r.for_secs, r.renotify_secs, r.notify_resolved, r.message, p.name as project,
+        "select r.id, r.project_id, r.name, r.config, r.severity, r.for_secs, r.renotify_secs, r.notify_resolved, r.message, r.policy_id, p.name as project,
                 nullif(par.brand->>'name', '') as brand
          from alert_rules r join projects p on p.id = r.project_id join orgs o on o.id = p.org_id left join orgs par on par.id = o.parent_id
          where r.enabled and o.status = 'active' and (r.last_eval_at is null or r.last_eval_at < now() - interval '25 seconds')
@@ -250,6 +278,90 @@ pub async fn tick(st: &St) -> Result<()> {
             let _ = exec!(&st.pg, "update alert_rules set last_eval_at = now(), last_error = $2 where id = $1", r.id, vmonitor_common::text::truncate(&err, 500));
         })
         .await;
+    escalate(st).await
+}
+
+/// Một bước leo thang: sau `after_mins` phút kể từ bước trước mà chưa ai nhận thì báo tiếp.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Step {
+    pub after_mins: i64,
+    #[serde(default)]
+    pub channel_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub schedule_ids: Vec<Uuid>,
+}
+
+/// Số giây chờ tới bước thứ `n` (đếm liên tục qua các vòng lặp); `None` khi đã hết.
+pub fn step_delay(steps: &[Step], repeats: i32, n: i32) -> Option<i64> {
+    let len = steps.len() as i32;
+    (len > 0 && n < len * (repeats + 1)).then(|| (steps[(n % len) as usize].after_mins * 60).max(if n >= len && n % len == 0 { 60 } else { 0 }))
+}
+
+type Due = (Uuid, i32, Value, i32, Value);
+
+/// Báo bước kế tiếp cho sự cố chưa được nhận xử lý. Đang tạm tắt cảnh báo thì chờ tới khi hết hạn tắt.
+async fn escalate(st: &St) -> Result<()> {
+    let due: Vec<Due> = sqlx::query_as(
+        "select i.id, i.escalation_step, e.steps, e.repeats,
+                jsonb_build_object('incident_id', i.id, 'rule_id', r.id, 'title', i.title, 'severity', i.severity, 'group', i.group_key, 'value', i.value, 'detail', i.detail,
+                    'message', r.message, 'project', p.name, 'project_id', p.id, 'brand', coalesce(nullif(par.brand->>'name', ''), 'vMonitor Platform'))
+         from incidents i join alert_rules r on r.id = i.rule_id join escalation_policies e on e.id = r.policy_id join projects p on p.id = i.project_id
+              join orgs o on o.id = p.org_id left join orgs par on par.id = o.parent_id
+         where i.status = 'open' and i.next_escalation_at <= now() and o.status = 'active'
+           and not exists (select 1 from silences s where s.project_id = i.project_id and (s.rule_id is null or s.rule_id = i.rule_id)
+                           and now() between s.starts_at and s.ends_at and (s.group_match = '' or position(s.group_match in i.group_key) > 0))
+         order by i.next_escalation_at limit 500",
+    )
+    .fetch_all(&st.pg)
+    .await?;
+    for (id, n, steps, repeats, mut payload) in due {
+        let steps: Vec<Step> = serde_json::from_value(steps).unwrap_or_default();
+        let next = step_delay(&steps, repeats, n + 1);
+        let mut tx = st.pg.begin().await?;
+        // Người trực có thể vừa nhận xử lý: chỉ gửi khi sự cố vẫn đang chờ đúng bước này.
+        let mine = exec!(
+            &mut *tx,
+            "update incidents set escalation_step = $2 + 1, next_escalation_at = now() + make_interval(secs => $3::float8) where id = $1 and status = 'open' and escalation_step = $2",
+            id, n, next.map(|s| s as f64)
+        )?;
+        let Some(step) = (!steps.is_empty()).then(|| &steps[n as usize % steps.len()]).filter(|_| mine > 0) else {
+            tx.commit().await?;
+            continue;
+        };
+        payload["at"] = json!(Utc::now().to_rfc3339());
+        payload["url"] = json!(format!("{}/#/p/{}/alerts/incidents/{id}", st.cfg.public_url.trim_end_matches('/'), payload["project_id"].as_str().unwrap_or("")));
+        let project: Uuid = payload["project_id"].as_str().and_then(|s| s.parse().ok()).unwrap_or_default();
+        let mut names: Vec<String> = sqlx::query_scalar(
+            "with c as (select id, name from channels where id = any($1) and project_id = $2 and enabled),
+                  n as (insert into notifications(project_id, channel_id, incident_id, event, payload) select $2, id, $3, 'escalate', $4 from c)
+             select name from c",
+        )
+        .bind(&step.channel_ids)
+        .bind(project)
+        .bind(id)
+        .bind(&payload)
+        .fetch_all(&mut *tx)
+        .await?;
+        for m in crate::api::oncall::on_duty(&mut tx, project, &step.schedule_ids, Utc::now()).await? {
+            for t in m.targets() {
+                exec!(&mut *tx, "insert into notifications(project_id, incident_id, event, payload, target) values ($1,$2,'escalate',$3,$4)", project, id, &payload, json!(t))?;
+            }
+            names.push(m.name);
+        }
+        let who = if names.is_empty() { "không có ai nhận".to_string() } else { names.join(", ") };
+        event(&mut tx, id, "escalated", &format!("Bước {}: {who}", n as usize % steps.len() + 1)).await?;
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+/// Bắt đầu đồng hồ leo thang khi sự cố được báo lần đầu.
+async fn start_escalation(tx: &mut sqlx::PgConnection, policy: Option<Uuid>, incident: Uuid) -> Result<()> {
+    exec!(
+        &mut *tx,
+        "update incidents set next_escalation_at = now() + make_interval(mins => (select (steps->0->>'after_mins')::int from escalation_policies where id = $2)) where id = $1",
+        incident, policy
+    )?;
     Ok(())
 }
 
@@ -377,6 +489,7 @@ async fn fire(st: &St, r: &Rule, e: &Eval, silenced: bool) -> Result<()> {
             event(&mut tx, id, "silenced", "Không gửi thông báo do đang trong lịch tắt cảnh báo").await?;
         } else {
             let n = enqueue(st, &mut tx, r, e, id, "firing").await?;
+            start_escalation(&mut tx, r.policy_id, id).await?;
             event(&mut tx, id, "notified", &format!("Gửi tới {n} kênh")).await?;
         }
     }
@@ -404,6 +517,9 @@ async fn remind(st: &St, r: &Rule, e: &Eval, silenced: bool) -> Result<()> {
     .await?;
     if let Some((id, first)) = id {
         let n = enqueue(st, &mut tx, r, e, id, if first { "firing" } else { "renotify" }).await?;
+        if first {
+            start_escalation(&mut tx, r.policy_id, id).await?;
+        }
         event(&mut tx, id, "notified", &format!("Gửi tới {n} kênh")).await?;
     }
     tx.commit().await?;
@@ -426,6 +542,16 @@ async fn resolve(st: &St, r: &Rule, e: &Eval) -> Result<()> {
         // Chưa từng báo sự cố thì không báo phục hồi.
         if told && r.notify_resolved {
             enqueue(st, &mut tx, r, e, id, "resolved").await?;
+            // Báo cả những nơi được gọi trong lúc leo thang, trừ kênh đã nằm trong luật.
+            exec!(
+                &mut *tx,
+                "insert into notifications(project_id, channel_id, target, incident_id, event, payload)
+                 select distinct on (n.channel_id, n.target) n.project_id, n.channel_id, n.target, n.incident_id, 'resolved', l.payload
+                 from notifications n left join lateral (select payload from notifications where incident_id = $1 and event = 'resolved' limit 1) x on true
+                      cross join lateral (select coalesce(x.payload, n.payload || jsonb_build_object('detail', $3::text, 'at', now())) as payload) l
+                 where n.incident_id = $1 and n.event = 'escalate' and (n.channel_id is null or n.channel_id not in (select channel_id from rule_channels where rule_id = $2))",
+                id, r.id, &e.detail
+            )?;
         }
     }
     tx.commit().await?;
@@ -457,6 +583,15 @@ mod tests {
         assert_eq!(transition("firing", true, 0, 0), Move::None);
         assert_eq!(transition("firing", false, 0, 0), Move::Resolve);
         assert_eq!(transition("ok", false, 0, 0), Move::None);
+    }
+
+    #[test]
+    fn escalation_order() {
+        let s = |m| Step { after_mins: m, channel_ids: vec![], schedule_ids: vec![] };
+        let l = [s(0), s(10)];
+        assert_eq!((0..5).map(|n| step_delay(&l, 1, n)).collect::<Vec<_>>(), [Some(0), Some(600), Some(60), Some(600), None]);
+        assert_eq!(step_delay(&l, 0, 2), None);
+        assert_eq!(step_delay(&[], 3, 0), None);
     }
 
     #[test]
