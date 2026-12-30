@@ -1,19 +1,41 @@
+<p align="center"><img src="docs/presentation/images/banner-en.png" alt="vMonitor Platform: Metrics, logs, uptime checks and traces in one console, with alerts and a reseller billing side"></p>
+
 # vMonitor Platform
 
-Nền tảng giám sát hạ tầng, log, website và ứng dụng của HiTechCloud, viết bằng Rust. Một server phục vụ console, REST API và toàn bộ đường nhận dữ liệu.
+**English** · [Tiếng Việt](README.vi.md)
 
-| Sản phẩm | Làm được gì |
+vMonitor Platform watches servers, logs, websites and applications. One Rust server provides the console, the REST API and every data intake: a Linux agent, OpenTelemetry, Prometheus and syslog. Metrics, logs and traces are stored in ClickHouse; accounts and settings in PostgreSQL. It also has what a provider needs to sell monitoring: resellers, plans, quotas, invoices and private branding.
+
+**Showcase**: [features, flow, components](docs/presentation/SHOWCASE.md) · **Overview deck**: [PowerPoint](docs/presentation/vmonitor-platform-en.pptx), [PDF](docs/presentation/vmonitor-platform-en.pdf)
+
+<p align="center"><img src="docs/presentation/images/features-en.png" alt="What it can do: Metrics; Logs; Synthetic checks; vAPM; Alerting; Business side"></p>
+
+<p align="center">
+<img src="docs/presentation/images/shot-overview.png" width="32%" alt="Project overview, sample data">
+<img src="docs/presentation/images/shot-dashboards.png" width="32%" alt="A dashboard with metrics and recent error logs">
+<img src="docs/presentation/images/shot-map.png" width="32%" alt="Service map built from traces">
+<img src="docs/presentation/images/shot-service.png" width="32%" alt="One service: rate, errors, latency">
+<img src="docs/presentation/images/shot-rum.png" width="32%" alt="Real user monitoring">
+</p>
+
+## How it works
+
+<p align="center"><img src="docs/presentation/images/flow-en.png" alt="Data arrives → Server checks and stores → Rules are evaluated → Incident opens → On-call person is notified"></p>
+
+## Products
+
+| Product | What it does |
 |---|---|
-| **Metric** | Agent Linux, OpenTelemetry, Prometheus; dashboard, khám phá metric, mốc triển khai |
-| **Log** | Tìm kiếm, theo dõi trực tiếp, gom mẫu, pipeline (JSON, Grok, regex, che dữ liệu), metric từ log, lưu trữ vStorage/S3 và nạp lại |
-| **Synthetic** | HTTP, TCP, Ping, chứng chỉ SSL, liên kết hỏng, kịch bản nhiều bước; vị trí riêng; heartbeat; SLO; trang trạng thái |
-| **vAPM** | Trace, bản đồ dịch vụ, nhóm lỗi, đo trải nghiệm người dùng thật |
-| **Cảnh báo** | Ngưỡng, bất thường, SLO; leo thang theo lịch trực; Email, SMS, Slack, Teams, Telegram, Discord, Google Chat, PagerDuty, webhook |
-| **Kinh doanh** | Quản trị nền tảng, đại lý, khách hàng; gói, hạn mức, hóa đơn, thương hiệu riêng |
+| **Metric** | Linux agent, OpenTelemetry, Prometheus; dashboards, metric explorer, deployment marks |
+| **Log** | Search, live tail, pattern grouping, pipelines (JSON, Grok, regex, data masking), metrics from logs, archive to vStorage or S3 and reload |
+| **Synthetic** | HTTP, TCP, ping, SSL certificates, broken links, multi-step scripts; private locations; heartbeats; SLOs; status pages |
+| **vAPM** | Traces, service map, error groups, real user monitoring |
+| **Alerting** | Threshold, anomaly and SLO rules; escalation by on-call schedule; email, SMS, Slack, Teams, Telegram, Discord, Google Chat, PagerDuty, webhook |
+| **Business** | Platform administration, resellers, customers; plans, quotas, invoices, private branding |
 
-## Chạy thử
+## Try it
 
-Cần Docker có Compose. Sao chép cấu hình rồi điền `VM_MASTER_KEY`, `POSTGRES_PASSWORD` và `CLICKHOUSE_PASSWORD`:
+You need Docker with Compose. Copy the configuration and fill in `VM_MASTER_KEY`, `POSTGRES_PASSWORD` and `CLICKHOUSE_PASSWORD`:
 
 ```bash
 cp .env.example .env
@@ -23,37 +45,47 @@ cp .env.example .env
 docker compose up -d
 ```
 
-Tạo quản trị viên đầu tiên (thay email và mật khẩu, tối thiểu 10 ký tự):
+Create the first administrator. Replace the email and the password, which needs at least 10 characters:
 
 ```bash
-VM_ADMIN_PASSWORD='mat-khau-cua-ban' docker compose run --rm -e VM_ADMIN_PASSWORD server create-admin --email admin@example.vn
+VM_ADMIN_PASSWORD='your-password' docker compose run --rm -e VM_ADMIN_PASSWORD server create-admin --email admin@example.vn
 ```
 
-Mở http://localhost:8080. Image trên ghcr.io có quyền truy cập riêng, không theo repo. Nếu không tải được image, chạy `docker compose up -d --build` để tự build từ mã nguồn.
+Open http://localhost:8080. The image on ghcr.io has its own access rules, separate from the repository. If you cannot pull it, run `docker compose up -d --build` to build it from source.
 
-## Tài liệu
+## Documentation
 
-- [Triển khai và vận hành](docs/trien-khai.md)
+These documents are in Vietnamese.
+
+- [Deployment and operation](docs/trien-khai.md)
 - [REST API](docs/rest-api.md)
-- [Gửi dữ liệu](docs/gui-du-lieu.md)
-- [Kiến trúc và quyết định thiết kế](docs/kien-truc.md)
-- [Nhật ký thay đổi](CHANGELOG.md)
+- [Sending data](docs/gui-du-lieu.md)
+- [Architecture and design decisions](docs/kien-truc.md)
+- [Changelog](CHANGELOG.md)
 
-## Phát triển
+## Development
 
 ```
-crates/common   kiểu dữ liệu dùng chung
-crates/server   API, nhận dữ liệu, cảnh báo, worker; console trong web/ (không cần bước build)
-crates/agent    thu metric hệ thống, đọc log, syslog, Prometheus
-crates/probe    chạy bài kiểm tra từ một vị trí
-scripts/demo.py dữ liệu mẫu cho môi trường thử nghiệm
-tests/          kiểm thử đầu cuối (e2e.py) và giao diện (ui.cjs)
+crates/common   shared data types
+crates/server   API, data intake, alerts, workers; console in web/ (no build step)
+crates/agent    collects system metrics, reads logs, syslog, Prometheus
+crates/probe    runs checks from one location
+scripts/demo.py sample data for a test environment
+tests/          end-to-end tests (e2e.py) and interface tests (ui.cjs)
 ```
 
 ```bash
 cargo test --workspace
 ```
 
-Cách dựng PostgreSQL, ClickHouse, Mailpit và S3 cho kiểm thử đầu cuối có trong [ci.yml](.github/workflows/ci.yml).
+[ci.yml](.github/workflows/ci.yml) shows how to set up PostgreSQL, ClickHouse, Mailpit and S3 for the end-to-end tests.
 
-Phát hành: sửa `version` trong `Cargo.toml` và `CHANGELOG.md`, rồi đẩy thẻ `v<phiên bản>`. Workflow chạy lại mọi kiểm thử trước khi đăng tệp chạy và image.
+To release, change `version` in `Cargo.toml` and `CHANGELOG.md`, then push a `v<version>` tag. The workflow runs all tests again before it publishes the binaries and the image.
+
+## Licence
+
+Source available for non-commercial use, see [LICENSE](LICENSE). Third-party components keep their own licences.
+
+## Project documents
+
+[License](LICENSE) · [Security policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [Changelog](CHANGELOG.md)
