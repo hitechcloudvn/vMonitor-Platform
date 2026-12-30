@@ -704,9 +704,9 @@ pub async fn slo_status(st: &St, project: Uuid, src: &SloSource, target: f64, da
     Ok(SloStatus {
         total,
         good,
-        attained: (total > 0.0).then(|| 100.0 * good / total),
+        attained: (total > 0.0).then_some(100.0 * good / total),
         budget_left: (total > 0.0).then(|| budget_left(good, total, target)),
-        burn_1h: (hn > 0.0).then(|| ((hn - hgood) / hn) / (1.0 - target / 100.0)),
+        burn_1h: (hn > 0.0).then_some(((hn - hgood) / hn) / (1.0 - target / 100.0)),
         daily,
     })
 }

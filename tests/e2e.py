@@ -72,7 +72,7 @@ kh, P, org = d["client"], f"/projects/{d['project']}", d["org"]
 
 def t_overview():
     o = kh.get(f"{P}/overview")
-    assert o["counts"]["hosts_up"] in (4, 5) and len(o["services"]) == 3 and o["logs"]["rows"], o["counts"]
+    assert o["counts"]["hosts_up"] == 4 and len(o["services"]) == 3 and o["logs"]["rows"], o["counts"]
     hs = kh.get(f"{P}/hosts")
     assert len(hs) == 4 and all(h[k] is not None for h in hs for k in ("cpu", "memory", "disk", "load")), hs[0]
 
@@ -269,11 +269,14 @@ def t_synthetic():
 
 
 def t_agent():
+    # Dùng dự án khác để máy của agent không lẫn vào số liệu mà các bài chạy song song đang kiểm tra.
+    pid = kh.post(f"/orgs/{org}/projects", {"name": "Agent"})["id"]
+    P, key = f"/projects/{pid}", kh.post(f"/projects/{pid}/keys", {"name": "agent", "kind": "ingest"})["key"]
     log = f"{TMP}/app.log"
     open(log, "w").write("dòng cũ\n")
     port = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); port.bind(("127.0.0.1", 0)); sp = port.getsockname()[1]; port.close()
     open(f"{TMP}/agent.toml", "w").write(f'server="{BASE}"\nhostname="agent-host"\nstate_dir="{TMP}/state"\n[labels]\nmoi_truong="thu"\n[metrics]\ninterval_secs=10\n[[logs]]\npath="{TMP}/app*.log"\nservice="ung-dung"\nmultiline_start="^\\\\d{{4}}-"\n[syslog]\nudp="127.0.0.1:{sp}"\n')
-    procs.append(subprocess.Popen([f"{BIN}/vmonitor-agent", "-c", f"{TMP}/agent.toml"], env={**os.environ, "VM_KEY": d["key"]}, stdout=open(f"{TMP}/agent.log", "w"), stderr=subprocess.STDOUT))
+    procs.append(subprocess.Popen([f"{BIN}/vmonitor-agent", "-c", f"{TMP}/agent.toml"], env={**os.environ, "VM_KEY": key}, stdout=open(f"{TMP}/agent.log", "w"), stderr=subprocess.STDOUT))
     wait("host từ agent", lambda: next((h for h in kh.get(f"{P}/hosts") if h["name"] == "agent-host" and h["cpu"] is not None and h["meta"].get("cores")), None))
     open(log, "a").write("2025-01-01 ERROR hỏng rồi\n  at a.b(c)\n  at d.e(f)\n2025-01-01 INFO ổn\n")
     socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"<131>Oct 11 22:14:15 fw01 fw: chan goi tin", ("127.0.0.1", sp))
