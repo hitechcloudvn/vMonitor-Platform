@@ -51,7 +51,7 @@ Create the first administrator. Replace the email and the password, which needs 
 VM_ADMIN_PASSWORD='your-password' docker compose run --rm -e VM_ADMIN_PASSWORD server create-admin --email admin@example.vn
 ```
 
-Open http://localhost:8080. The image on ghcr.io has the same access rules as the repository. If you are not signed in to ghcr, add `--build` to build it from source.
+Open http://localhost:8080. The image on ghcr.io has its own access rules, separate from the repository. If you cannot pull it, run `docker compose up -d --build` to build it from source.
 
 ## Documentation
 

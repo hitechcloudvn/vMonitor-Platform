@@ -81,7 +81,7 @@ VM_ADMIN_PASSWORD='your-password' docker compose run --rm \
 
 - **Interface in Vietnamese.** The console and the documents are in Vietnamese.
 - **Some plan quotas are proposals.** Check quotas and prices in the plans before selling them.
-- **Images follow repository access.** Pulling from ghcr.io needs access to the repository. Use --build to build from source instead.
+- **Images have their own access rules.** Access to the repository does not give access to ghcr.io. Use --build to build from source.
 
 ## Deck preview
 

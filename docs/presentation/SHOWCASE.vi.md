@@ -81,7 +81,7 @@ VM_ADMIN_PASSWORD='your-password' docker compose run --rm \
 
 - **Giao diện tiếng Việt.** Console và tài liệu hiện chỉ có tiếng Việt.
 - **Một số hạn mức mới là đề xuất.** Rà lại hạn mức và giá trong các gói trước khi bán.
-- **Image theo quyền truy cập repo.** Tải từ ghcr.io cần quyền vào repo. Không có thì thêm --build để tự dựng từ mã nguồn.
+- **Image có quyền truy cập riêng.** Vào được repo chưa chắc tải được từ ghcr.io. Khi đó thêm --build để tự dựng từ mã nguồn.
 
 ## Xem trước bài giới thiệu
 
