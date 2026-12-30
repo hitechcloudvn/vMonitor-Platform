@@ -29,7 +29,7 @@ Tạo quản trị viên đầu tiên (thay email và mật khẩu, tối thiể
 VM_ADMIN_PASSWORD='mat-khau-cua-ban' docker compose run --rm -e VM_ADMIN_PASSWORD server create-admin --email admin@example.vn
 ```
 
-Mở http://localhost:8080. Image trên ghcr.io có cùng quyền truy cập với repo; nếu chưa đăng nhập ghcr, thêm `--build` để tự build từ mã nguồn.
+Mở http://localhost:8080. Image trên ghcr.io có quyền truy cập riêng, không theo repo. Nếu không tải được image, chạy `docker compose up -d --build` để tự build từ mã nguồn.
 
 ## Tài liệu
 
